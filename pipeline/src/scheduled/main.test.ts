@@ -158,6 +158,8 @@ test("a scheduled run that publishes over a previous version has the real Claude
     [{ path: "/v1/messages", authorization: `Bearer ${KEY}` }],
   );
   assert.match(anthropic.received[0]?.body ?? "", /"model":"claude-sonnet-5-5"/);
+  assert.match(anthropic.received[0]?.body ?? "", /"tools":\[\{"type":"web_search_20260209"/);
+  assert.match(run.stderr, /News context without dossiers: https:\/\/data\.assemblee-nationale\.fr\/\S+\/Dossiers_Legislatifs\.json\.zip is neither ntfy nor the Anthropic API/);
   assert.deepEqual(
     ntfy.received.map(({ path, title }) => ({ path, title })),
     [

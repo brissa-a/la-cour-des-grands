@@ -1,8 +1,10 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { type Job, job } from "./job.ts";
 
+export const SOURCES_DIR = "cache/sources";
+
 export function source(definition: { name: string; url: string; maxAgeHours: number }): Job<Uint8Array> {
-  const path = `cache/sources/${definition.name}`;
+  const path = `${SOURCES_DIR}/${definition.name}`;
   return job({
     name: `source ${definition.name}`,
     dependencies: {},
@@ -15,7 +17,7 @@ export function source(definition: { name: string; url: string; maxAgeHours: num
       const response = await fetch(definition.url);
       if (!response.ok) throw new Error(`${definition.url}: HTTP ${response.status}`);
       const bytes = new Uint8Array(await response.arrayBuffer());
-      await mkdir("cache/sources", { recursive: true });
+      await mkdir(SOURCES_DIR, { recursive: true });
       await writeFile(path, bytes);
       return bytes;
     },

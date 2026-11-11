@@ -28,6 +28,8 @@ type Recorded = { readonly errors: string[]; readonly lines: string[]; readonly 
 
 type Ending = "exits" | "killed" | "waiting";
 
+const unread = (): Promise<Uint8Array> => Promise.reject(new Error("no sources in these tests"));
+
 async function host(overrides: Partial<Host> = {}, answer: (url: string) => Response = () => Response.json({ username: "lcdg_pipeline" }), ending: Ending = "exits") {
   const dir = await temporaryDir();
   await writeFile(`${dir}/pipeline.mjs`, FAKE_PIPELINE);
@@ -53,6 +55,7 @@ async function host(overrides: Partial<Host> = {}, answer: (url: string) => Resp
     log: (line) => recorded.lines.push(line),
     error: (line) => recorded.errors.push(line),
     now: () => new Date(),
+    sources: { actors: unread, votes: unread, dossiers: unread },
     writerFor: (key): Writer => {
       recorded.keys.push(key);
       return () => Promise.reject(new Error("no Claude in these tests"));

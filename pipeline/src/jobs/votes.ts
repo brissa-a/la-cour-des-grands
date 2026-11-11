@@ -9,8 +9,10 @@ import { source } from "../core/source.ts";
 import { type IsoDate, isoDate } from "../core/types.ts";
 import { type DeputyId, type SeatNumber, deputy, deputyId, inOfficeOn, seatNumber } from "./deputies.ts";
 
+export const VOTES_SOURCE = "scrutins.zip";
+
 const scrutins = source({
-  name: "scrutins.zip",
+  name: VOTES_SOURCE,
   url: "https://data.assemblee-nationale.fr/static/openData/repository/17/loi/scrutins/Scrutins.json.zip",
   maxAgeHours: 12,
 });

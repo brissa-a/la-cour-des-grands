@@ -6,6 +6,7 @@ import { reasonOf } from "../publication/publish.ts";
 import { type LockHolder, lockHolder, oomKills } from "./host.ts";
 import { readChanges } from "./changes.ts";
 import type { Writer } from "./claude.ts";
+import { NO_CONTEXT, type SourceReaders, readContext } from "./context.ts";
 import { lastRun } from "./lastRun.ts";
 import type { Changes } from "./news.ts";
 import { MAX_BODY_BYTES, type NtfyDeps, type NtfyToken, clipped, publish } from "./ntfy.ts";
@@ -19,6 +20,7 @@ export type AlertedRunDeps = {
   readonly token: NtfyToken;
   readonly ntfy: NtfyDeps;
   readonly writer: Writer | null;
+  readonly sources: SourceReaders;
   readonly memoryEvents: () => Promise<string | null>;
   readonly host: string;
   readonly stops: Stops;
@@ -81,7 +83,7 @@ const NO_KEY_END = `\n${NO_KEY_LINE}`;
 const keylessBody = (body: string): string => clipped(body, MAX_BODY_BYTES - Buffer.byteLength(NO_KEY_END)) + NO_KEY_END;
 
 // Sent after the technical notification, so that nothing in the news can hold it back.
-async function sendNews({ root, token, ntfy, writer }: AlertedRunDeps, { version, previous }: Replacement): Promise<void> {
+async function sendNews({ root, token, ntfy, writer, sources }: AlertedRunDeps, { version, previous }: Replacement): Promise<void> {
   let changes: Changes;
   try {
     const paths = layout(root);
@@ -90,7 +92,8 @@ async function sendNews({ root, token, ntfy, writer }: AlertedRunDeps, { version
     ntfy.log(`No news of ${version}: ${reasonOf(error)}`);
     return;
   }
-  const news = await writtenNews(changes, { writer, log: ntfy.log });
+  const context = writer === null ? NO_CONTEXT : await readContext(changes, sources, ntfy.log);
+  const news = await writtenNews(changes, { writer, log: ntfy.log, context });
   if (news !== null) await publish(news, token, ntfy);
 }
 

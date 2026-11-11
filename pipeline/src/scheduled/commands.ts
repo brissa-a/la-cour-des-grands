@@ -5,6 +5,7 @@ import type { DataRoot } from "../publication/paths.ts";
 import { reasonOf } from "../publication/publish.ts";
 import { alertedRun } from "./alertedRun.ts";
 import { type AnthropicKey, MODEL, type Writer, anthropicKey } from "./claude.ts";
+import type { SourceReaders } from "./context.ts";
 import { type Fetch, NTFY_USER, type NtfyToken, checkToken, ntfyToken } from "./ntfy.ts";
 import type { Stops } from "./supervise.ts";
 
@@ -36,6 +37,7 @@ export type Host = {
   readonly error: (line: string) => void;
   readonly now: () => Date;
   readonly writerFor: (key: AnthropicKey) => Writer;
+  readonly sources: SourceReaders;
 };
 
 function tokenOrNull(host: Host): NtfyToken | null {
@@ -117,6 +119,7 @@ export async function run(args: string[], host: Host): Promise<number> {
     token,
     ntfy: { fetcher: host.fetcher, sleep: host.sleep, log: host.error },
     writer: key === null ? null : host.writerFor(key),
+    sources: host.sources,
     memoryEvents: () => host.readText(MEMORY_EVENTS).catch(() => null),
     host: host.hostname,
     stops: signalStops(host.signals),

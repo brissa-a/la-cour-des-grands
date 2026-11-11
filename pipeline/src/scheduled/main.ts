@@ -3,6 +3,7 @@ import { hostname, setPriority } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { claudeWriter } from "./claude.ts";
+import { sourceReaders } from "./context.ts";
 import { scheduled } from "./commands.ts";
 
 const PIPELINE = join(import.meta.dirname, "..", "..");
@@ -22,4 +23,5 @@ process.exitCode = await scheduled(process.argv.slice(2), {
   error: (line) => console.error(line),
   now: () => new Date(),
   writerFor: (key) => claudeWriter(key),
+  sources: sourceReaders(PIPELINE, async (path) => new Uint8Array(await readFile(path)), fetch),
 });

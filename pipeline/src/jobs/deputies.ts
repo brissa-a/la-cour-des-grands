@@ -7,10 +7,11 @@ import { source } from "../core/source.ts";
 import { type IsoDate, isoDate } from "../core/types.ts";
 import { type ConstituencyCode, constituencyCode } from "./address/codes.ts";
 
-const LEGISLATURE = "17";
+export const LEGISLATURE = "17";
+export const ACTORS_SOURCE = "acteurs-historique.zip";
 
 export const actors = source({
-  name: "acteurs-historique.zip",
+  name: ACTORS_SOURCE,
   url: "https://data.assemblee-nationale.fr/static/openData/repository/17/amo/tous_acteurs_mandats_organes_xi_legislature/AMO30_tous_acteurs_tous_mandats_tous_organes_historique.json.zip",
   maxAgeHours: 12,
 });

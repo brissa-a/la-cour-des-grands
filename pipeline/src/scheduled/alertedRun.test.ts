@@ -6,8 +6,10 @@ import { test } from "node:test";
 import { layout } from "../publication/paths.ts";
 import { temporaryDir, temporaryRoot } from "../publication/snapshots.fixture.ts";
 import { EventEmitter } from "node:events";
+import { strToU8, zipSync } from "fflate";
 import { NO_KEY_LINE, alertedRun } from "./alertedRun.ts";
 import type { Prompt, Writer, Written } from "./claude.ts";
+import type { SourceReaders } from "./context.ts";
 import { type Fetch, MAX_BODY_BYTES, ntfyToken } from "./ntfy.ts";
 import type { Stops } from "./supervise.ts";
 
@@ -89,6 +91,12 @@ const fakeFile = (async () => {
 
 type Sent = { readonly url: string; readonly body: string };
 
+const UNREADABLE: SourceReaders = {
+  actors: () => Promise.reject(new Error("no actors")),
+  votes: () => Promise.reject(new Error("no votes")),
+  dossiers: () => Promise.reject(new Error("no dossiers")),
+};
+
 function token() {
   const parsed = ntfyToken(TOKEN);
   assert.ok(parsed !== null);
@@ -101,6 +109,7 @@ async function scenario(
   before: (v2: string) => Promise<void> = () => Promise.resolve(),
   notifications = 1,
   writer: Writer | null = null,
+  sources: SourceReaders = UNREADABLE,
 ) {
   const root = await temporaryRoot();
   const { v2 } = layout(root);
@@ -120,6 +129,7 @@ async function scenario(
     token: token(),
     ntfy: { fetcher, sleep: () => Promise.resolve(), log: (line) => logged.push(line) },
     writer,
+    sources,
     memoryEvents: () => Promise.resolve(memoryEvents[Math.min(read++, memoryEvents.length - 1)] ?? null),
     host: hostname(),
     stops: NO_STOP,
@@ -237,6 +247,7 @@ test("a stop asked of the run is passed to the pipeline, whose interrupted end i
     token: token(),
     ntfy: { fetcher: (url) => (sent.push(new URL(url).searchParams.get("title") ?? ""), Promise.resolve(new Response("{}"))), sleep: () => Promise.resolve(), log: () => undefined },
     writer: null,
+    sources: UNREADABLE,
     memoryEvents: () => Promise.resolve(null),
     host: hostname(),
     stops: stopsOf(stops),
@@ -257,6 +268,7 @@ test("a pipeline that cannot start is reported, and the run exits with 1", async
     token: token(),
     ntfy: { fetcher: (url) => (sent.push(new URL(url).searchParams.get("title") ?? ""), Promise.resolve(new Response("{}"))), sleep: () => Promise.resolve(), log: () => undefined },
     writer: null,
+    sources: UNREADABLE,
     memoryEvents: () => Promise.resolve(null),
     host: hostname(),
     stops: NO_STOP,
@@ -297,7 +309,7 @@ function writing(answer: () => Promise<Written>) {
 }
 
 test("a run that publishes over an earlier version sends its technical summary, then the news Claude wrote from what that version brings, in Markdown on its own topic", async () => {
-  const { writer, prompts } = writing(() => Promise.resolve({ kind: "text", text: "L'article 2 du **projet de loi sur l'eau** est adopté." }));
+  const { writer, prompts } = writing(() => Promise.resolve({ kind: "text", text: "L'article 2 du **projet de loi sur l'eau** est adopté.", usage: { searches: 0, inputTokens: 10, outputTokens: 5 } }));
   const run = await scenario("published-over", undefined, versions, 2, writer);
   assert.deepEqual([run.code, run.topic, run.title, run.markdown, run.body], [0, "/lcdg_pipeline-done", "Data published: 1 new votes", null, TECHNICAL]);
   assert.deepEqual(run.more, [
@@ -305,6 +317,24 @@ test("a run that publishes over an earlier version sends its technical summary, 
   ]);
   assert.equal(prompts.length, 1);
   assert.match(prompts[0]?.user ?? "", /^Faits \(JSON\) :\n\{"votes":\[\{"id":"VTANR5L17V2",/);
+});
+
+test("Claude is sent what the Assembly's open data says of the new votes, each archive that cannot be read only logged; without a key no archive is read", async () => {
+  const scrutin = { scrutin: { demandeur: { texte: "Présidente de séance" }, objet: { dossierLegislatif: null } } };
+  const read: string[] = [];
+  const sources: SourceReaders = {
+    actors: () => (read.push("actors"), Promise.reject(new Error("ENOENT actors"))),
+    votes: () => (read.push("votes"), Promise.resolve(zipSync({ "json/VTANR5L17V2.json": strToU8(JSON.stringify(scrutin)) }))),
+    dossiers: () => (read.push("dossiers"), Promise.reject(new Error("fetch failed"))),
+  };
+  const { writer, prompts } = writing(() => Promise.resolve({ kind: "text", text: "Adopté.", usage: { searches: 0, inputTokens: 10, outputTokens: 5 } }));
+  const run = await scenario("published-over", undefined, versions, 2, writer, sources);
+  assert.match(prompts[0]?.user ?? "", /"title":"l'article 2",.*"requested_by":\["Présidente de séance"\]/);
+  assert.deepEqual(read.toSorted(), ["actors", "dossiers", "votes"]);
+  assert.ok(run.logged.includes("News context without actors: ENOENT actors") && run.logged.includes("News context without dossiers: fetch failed"), run.logged.join("\n"));
+  read.length = 0;
+  await scenario("published-over", undefined, versions, 2, null, sources);
+  assert.deepEqual(read, []);
 });
 
 test("without an Anthropic key the technical summary says so, and the news goes out written automatically", async () => {
