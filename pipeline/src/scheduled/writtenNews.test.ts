@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isoDate } from "../core/types.ts";
-import { deputyId } from "../jobs/deputies.ts";
+import { actorId, deputyId } from "../jobs/deputies.ts";
 import { voteId } from "../jobs/votes.ts";
-import type { Prompt, Writer, Written } from "./claude.ts";
-import { type Context, type Term, actorId, dossierRef } from "./context.ts";
+import { NO_USAGE, type Passage, type Prompt, type Usage, type Writer, type Written, host } from "./claude.ts";
+import { type Context, type Term, dossierRef } from "./context.ts";
 import { type Changes, type DeputyChange, type Member, type NewVote, newsOf } from "./news.ts";
 import { NEWS_PROMPT, NEWS_SEARCH, searchRules } from "./newsPrompt.ts";
 import { MAX_BODY_BYTES } from "./ntfy.ts";
@@ -35,7 +35,9 @@ function automaticBody(changes: Changes, cause: string): string {
 }
 
 const USAGE = { searches: 0, inputTokens: 1000, outputTokens: 200 };
-const text = (answer: string, usage = USAGE): Promise<Written> => Promise.resolve({ kind: "text", text: answer, usage });
+const text = (answer: string, usage = USAGE): Promise<Written> => Promise.resolve({ kind: "text", passages: [{ text: answer, cited: [] }], usage });
+const passages = (answer: readonly Passage[], usage: Usage): Promise<Written> => Promise.resolve({ kind: "text", passages: answer, usage });
+const said = (answer: string, ...cited: string[]): Passage => ({ text: answer, cited });
 
 function writing(answer: (prompt: Prompt, signal: AbortSignal) => Promise<Written>) {
   const prompts: Prompt[] = [];
@@ -80,7 +82,10 @@ test("Claude is given the system prompt and, as its only message, the computed c
   assert.deepEqual(promptOf(JSON.stringify(CHANGES), automatic), prompts[0]);
 });
 
-const failed = (failure: Extract<Written, { kind: "failed" }>["failure"], reason: string) => (): Promise<Written> => Promise.resolve({ kind: "failed", failure, reason });
+const failed =
+  (failure: Extract<Written, { kind: "failed" }>["failure"], reason: string, usage: Usage = NO_USAGE) =>
+  (): Promise<Written> =>
+    Promise.resolve({ kind: "failed", failure, reason, usage });
 
 function keysOf(json: string): Set<string> {
   const keys = new Set<string>();
@@ -92,7 +97,7 @@ function keysOf(json: string): Set<string> {
 }
 
 const member = (id: string, name: string): Member => ({ id: deputyId(id), name, group: "RN", constituency: { department: "Var", number: "7" } });
-const term = (fields: Partial<Term>): Term => ({ electedOn: isoDate("2024-07-07"), tookOffice: isoDate("2024-07-08"), startCause: "élections générales", leftOffice: null, endReason: null, substitutes: [], ...fields });
+const term = (fields: Partial<Term>): Term => ({ electedOn: isoDate("2024-07-07"), tookOffice: isoDate("2024-07-08"), startCause: "élections générales", predecessor: null, leftOffice: null, endReason: null, substitutes: [], ...fields });
 const DOSSIER = dossierRef("DLR5L17N1");
 
 const CONTEXT: Context = {
@@ -102,7 +107,7 @@ const CONTEXT: Context = {
     [voteId("VTANR5L17V3"), { requestedBy: ["Gouvernement", "Conférence des Présidents"], dossier: null }],
   ]),
   terms: new Map([
-    [deputyId("PA2"), term({ tookOffice: isoDate("2026-11-10"), startCause: "élection partielle, remplacement d'un député élu au Sénat" })],
+    [deputyId("PA2"), term({ tookOffice: isoDate("2026-11-10"), startCause: "élection partielle, remplacement d'un député élu au Sénat", predecessor: "élu au Sénat" })],
     [deputyId("PA3"), term({ leftOffice: isoDate("2026-11-09"), endReason: "Démission", substitutes: [actorId("PA2")] })],
     [deputyId("PA4"), term({ electedOn: isoDate("2025-10-12"), tookOffice: isoDate("2025-10-13"), startCause: "élection partielle" })],
     [deputyId("PA5"), term({ leftOffice: isoDate("2025-09-01"), endReason: "Décès" })],
@@ -136,7 +141,7 @@ const WITH_DEPUTIES: Changes = {
   ],
 };
 
-test("Claude is told what the Assembly's open data adds: who asked for each vote and its dossier, how each seat began or ended, whether the newcomer was the substitute, and each dossier voted on", () => {
+test("Claude is told what the Assembly's open data adds: who asked for each vote and its dossier, how each seat began or ended, why the one replaced left, whether the newcomer was the substitute, and each dossier voted on", () => {
   const facts: unknown = JSON.parse(factsOf(WITH_DEPUTIES, CONTEXT) ?? "");
   const [one, two, three] = WITH_DEPUTIES.votes;
   const delyon = { ...member("PA2", "Isabelle Delyon"), took_office: "2026-11-10", start_cause: "élection partielle, remplacement d'un député élu au Sénat" };
@@ -148,7 +153,7 @@ test("Claude is told what the Assembly's open data adds: who asked for each vote
       { ...three, requested_by: ["Gouvernement", "Conférence des Présidents"] },
     ],
     deputies: [
-      { kind: "replacement", arrived: delyon, left: boccaletti, substitute: true },
+      { kind: "replacement", arrived: delyon, left: boccaletti, left_because: "élu au Sénat", substitute: true },
       {
         kind: "replacement",
         arrived: { ...member("PA4", "Jean Durand"), took_office: "2025-10-13", start_cause: "élection partielle" },
@@ -182,7 +187,7 @@ test("Claude is told what the Assembly's open data adds: who asked for each vote
   assert.deepEqual(JSON.parse(factsOf(unpaired, CONTEXT) ?? ""), {
     votes: [],
     deputies: [
-      { kind: "replacement", arrived: delyon, left: member("PA7", "Sans contexte") },
+      { kind: "replacement", arrived: delyon, left: member("PA7", "Sans contexte"), left_because: "élu au Sénat" },
       { kind: "replacement", arrived: member("PA7", "Sans contexte"), left: boccaletti },
     ],
   });
@@ -211,42 +216,88 @@ test("the prompt names every field of the facts Claude is sent, whole or counted
     ...keysOf(factsOf(WITH_DEPUTIES, CONTEXT) ?? ""),
     ...keysOf(JSON.stringify(countedFacts(CHANGES, CONTEXT))),
   ]);
-  assert.ok(sent.has("substitute") && sent.has("last_step_on"));
+  assert.ok(sent.has("substitute") && sent.has("last_step_on") && sent.has("left_because"));
   assert.deepEqual([...sent].filter((key) => !new RegExp(`\\b${key}\\b`).test(NEWS_PROMPT)), []);
 });
 
-test("without web search Claude is told nothing of it; with it, how many searches it has", () => {
+test("without web search Claude is told nothing of it; with it, how many searches it has and the names to give its sites", () => {
   const automatic = newsOf(CHANGES);
   assert.ok(automatic !== null);
-  const searching = promptOf("{}", automatic, { maxUses: 3, domains: ["senat.fr"] });
+  const searching = promptOf("{}", automatic, { maxUses: 3, sources: [{ host: host("senat.fr"), name: "site du Sénat" }, { host: host("lcp.fr"), name: "LCP" }] });
   assert.ok(searching.system.startsWith(NEWS_PROMPT) && searching.system.includes("jusqu'à 3 recherches web"));
+  assert.ok(searching.system.includes("par l'un de ces noms exactement : « site du Sénat », « LCP » ;"), searching.system);
   const plain = promptOf("{}", automatic, null);
   assert.deepEqual([plain.system, plain.search], [NEWS_PROMPT, null]);
   assert.doesNotMatch(NEWS_PROMPT, /recherche/i);
 });
 
-test("the search domains are bare ASCII host names, as the API requires", () => {
-  assert.ok(NEWS_SEARCH.domains.length > 0);
-  for (const domain of NEWS_SEARCH.domains) assert.match(domain, /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, domain);
-});
-
-test("Claude refused with web search, its request invalid, is asked once more without it, the cause logged; refused without, it is not asked again", async () => {
-  const refusing = (prompt: Prompt): Promise<Written> =>
-    prompt.search === null ? text("Sans recherche.") : Promise.resolve({ kind: "failed", failure: { kind: "status", status: 400 }, reason: "400 domains not accessible" });
-  const { writer, prompts, log, logged } = writing(refusing);
-  const news = await writtenNews(CHANGES, { writer, log });
-  assert.equal(news?.body, `Sans recherche.${SIGNED_BY_CLAUDE}`);
-  assert.deepEqual(prompts.map((p) => [p.search, p.system === NEWS_PROMPT]), [[NEWS_SEARCH, false], [null, true]]);
-  assert.deepEqual(logged, ["News asked again without web search: 400 domains not accessible", "News written by Claude: 0 web searches, 1000 input and 200 output tokens"]);
+test("Claude refused with web search as invalid, or stopped before the end, is asked once more without it, the cause logged and all it spent counted; refused without, or for its key, its rate or its reach, it is not asked again", async () => {
+  const spent = { searches: 2, inputTokens: 40000, outputTokens: 300 };
+  for (const [failure, reason] of [
+    [{ kind: "status", status: 400 }, "400 domains not accessible"],
+    [{ kind: "unfinished" }, "stopped on pause_turn after 5 web searches"],
+  ] as const) {
+    const refusing = (prompt: Prompt): Promise<Written> => (prompt.search === null ? text("Sans recherche.") : failed(failure, reason, spent)());
+    const { writer, prompts, log, logged } = writing(refusing);
+    const news = await writtenNews(CHANGES, { writer, log });
+    assert.equal(news?.body, `Sans recherche.${SIGNED_BY_CLAUDE}`);
+    assert.deepEqual(prompts.map((p) => [p.search, p.system === NEWS_PROMPT]), [[NEWS_SEARCH, false], [null, true]]);
+    assert.deepEqual(logged, [`News asked again without web search: ${reason}`, "News written by Claude: 2 web searches, 41000 input and 500 output tokens"]);
+  }
   for (const [search, failure] of [
     [null, { kind: "status", status: 400 }],
+    [null, { kind: "unfinished" }],
     [NEWS_SEARCH, { kind: "status", status: 401 }],
-    [NEWS_SEARCH, { kind: "unfinished" }],
+    [NEWS_SEARCH, { kind: "status", status: 429 }],
+    [NEWS_SEARCH, { kind: "unreachable" }],
   ] as const) {
-    const once = writing(failed(failure, "refused"));
+    const once = writing(failed(failure, "refused", spent));
     await writtenNews(CHANGES, { writer: once.writer, log: once.log, search });
     assert.equal(once.prompts.length, 1, JSON.stringify([search, failure]));
   }
+});
+
+const LCP_PAGE = "https://lcp.fr/actualites/cybersecurite-444844";
+
+test("an answer from web searches that draws on a page without naming it is set aside, and Claude is asked once more without searching", async () => {
+  const searched = { searches: 2, inputTokens: 51554, outputTokens: 1317 };
+  const answers = [
+    passages([said("Le texte transpose des directives. "), said("La principale, « NIS 2 », vise la cybersécurité.", LCP_PAGE)], searched),
+    text("Le texte a été déposé par le Gouvernement."),
+  ];
+  const { writer, prompts, log, logged } = writing(() => answers.shift() ?? assert.fail("asked once too often"));
+  const news = await writtenNews(CHANGES, { writer, log });
+  assert.equal(news?.body, `Le texte a été déposé par le Gouvernement.${SIGNED_BY_CLAUDE}`);
+  assert.deepEqual(prompts.map((p) => p.search), [NEWS_SEARCH, null]);
+  assert.deepEqual(logged, [
+    "News asked again without web search: its answer draws on LCP without naming it: « La principale, « NIS 2 », vise la cybersécurité. »",
+    "News written by Claude: 2 web searches, 52554 input and 1517 output tokens",
+  ]);
+});
+
+test("an answer from web searches quoting words found neither in the facts nor in a cited page, or holding a site's name, is set aside likewise", async () => {
+  for (const [answer, reason] of [
+    ["Le texte transpose la directive « NIS 2 ».", "its answer quotes « NIS 2 », found neither in the facts nor in a cited page: « Le texte transpose la directive « NIS 2 ». »"],
+    ["Voir vie-publique.fr.", "its answer holds a site's name"],
+  ] as const) {
+    const answers = [text(answer, { searches: 1, inputTokens: 30000, outputTokens: 700 }), text(answer, USAGE)];
+    const { writer, log, logged } = writing(() => answers.shift() ?? assert.fail("asked once too often"));
+    const news = await writtenNews(CHANGES, { writer, log });
+    assert.deepEqual(logged, [`News asked again without web search: ${reason}`, ...(answer.includes("NIS") ? ["News written by Claude: 1 web search, 31000 input and 900 output tokens"] : [`News written automatically, Claude's set aside: ${reason} (Claude used 1 web search, 31000 input and 900 output tokens)`])]);
+    assert.equal(news?.body, answer.includes("NIS") ? `${answer}${SIGNED_BY_CLAUDE}` : automaticBody(CHANGES, "réponse inutilisable"));
+  }
+});
+
+test("an answer unusable although Claude did not search is not asked again", async () => {
+  const { writer, prompts, log } = writing(() => text("Voir vie-publique.fr."));
+  const news = await writtenNews(CHANGES, { writer, log });
+  assert.deepEqual([prompts.length, news?.body], [1, automaticBody(CHANGES, "réponse inutilisable")]);
+});
+
+test("an answer citing the pages it draws on, each named in its sentence, goes out signed as drawing on a web search", async () => {
+  const { writer, log } = writing(() => passages([said("Selon LCP, "), said("il établit une liste d'entités essentielles.", LCP_PAGE)], { searches: 1, inputTokens: 30000, outputTokens: 700 }));
+  const news = await writtenNews(CHANGES, { writer, log });
+  assert.equal(news?.body, "Selon LCP, il établit une liste d'entités essentielles.\n\n_Rédigé par Claude à partir des données de l'Assemblée et d'une recherche web._");
 });
 
 test("without a key, or when Claude fails, gives no answer in time, or answers nothing usable, the automatic text goes out, its signature saying why in a few words, and the reason is logged", async () => {
@@ -264,15 +315,15 @@ test("without a key, or when Claude fails, gives no answer in time, or answers n
     [failed({ kind: "unfinished" }, "stopped on max_tokens"), "réponse inachevée", /: stopped on max_tokens$/],
     [() => new Promise<Written>(() => undefined), "pas de réponse à temps", /: gave no answer within 0\.02 s$/],
     [() => Promise.reject(new Error("a bug")), "erreur inattendue", /: a bug$/],
-    [() => text(" \n\t "), "réponse inutilisable", /: its answer is empty$/],
-    [() => text("\u0000\u0007\u001b\u007f\u0085"), "réponse inutilisable", /: its answer is empty$/],
-    [() => text("Texte \ud800 coupé"), "réponse inutilisable", /: its answer is not well-formed text$/],
-    [() => text("é".repeat(2100)), "réponse inutilisable", /: its answer takes 4263 bytes signed, over 4095$/],
-    [() => text("Voir [le texte](https://example.org)."), "réponse inutilisable", /: its answer holds a link or an image$/],
+    [() => text(" \n\t "), "réponse inutilisable", /: its answer is empty \(Claude used 0 web searches, 1000 input and 200 output tokens\)$/],
+    [() => text("\u0000\u0007\u001b\u007f\u0085"), "réponse inutilisable", /: its answer is empty \(Claude used 0 web searches, 1000 input and 200 output tokens\)$/],
+    [() => text("Texte \ud800 coupé"), "réponse inutilisable", /: its answer is not well-formed text \(Claude used 0 web searches, 1000 input and 200 output tokens\)$/],
+    [() => text("é".repeat(2100)), "réponse inutilisable", /: its answer takes 4263 bytes signed, over 4095 \(Claude used 0 web searches, 1000 input and 200 output tokens\)$/],
+    [() => text("Voir [le texte](https://example.org)."), "réponse inutilisable", /: its answer holds a link or an image \(Claude used 0 web searches, 1000 input and 200 output tokens\)$/],
   ];
   for (const [answer, cause, reason] of cases) {
     const { writer, log, logged } = writing(answer);
-    const news = await writtenNews(CHANGES, { writer, log, deadlineMs: 20 });
+    const news = await writtenNews(CHANGES, { writer, log, deadlineMs: 20, search: null });
     assert.equal(news?.body, automaticBody(CHANGES, cause), cause);
     assert.equal(logged.length, 1, cause);
     assert.match(logged[0] ?? "", /^News written automatically, Claude's set aside/, cause);
@@ -298,12 +349,20 @@ test("an answer holding a link, an image, HTML, a code block, a web address or a
     ["```\nAdopté.", "a code block"],
     ["~~~\nAdopté.", "a code block"],
     ["Sur assemblee-nationale.fr ou https://www.assemblee-nationale.fr", "a web address"],
+    ["Sur vie-publique.fr.", "a site's name"],
+    ["Voir www.lcp.fr", "a site's name"],
+    ["Voir bit.ly/abc", "a site's name"],
+    ["Selon Ouest-France.fr, adopté.", "a site's name"],
+    ["Selon legifrance.gouv.fr", "a site's name"],
+    ["(élysée.fr)", "a site's name"],
+    ["adopté.le", "a site's name"],
+    ["Selon france24.com", "a site's name"],
     ["Adopté\u202E.étpodA", "an invisible formatting character"],
     ["Adopté\u200B.", "an invisible formatting character"],
   ] as const) {
     assert.deepEqual(signedByClaude(answer), { kind: "refused", reason: `its answer holds ${what}` }, answer);
   }
-  const plain = "**Projet de loi** : adopté, 300 pour, 200 contre.\n- 4 articles [1er, 5 bis] adoptés (première lecture) ; 2 > 1 _ici_";
+  const plain = "**Projet de loi** : adopté, 300 pour, 200 contre.\n- 4 articles [1er, 5 bis] adoptés (première lecture) ; 2 > 1 _ici_. M. Dupont, c.-à-d. 1.5 fois, Sénat.Il, art.3, LO 137-1, etc.";
   assert.deepEqual(signedByClaude(plain), { kind: "accepted", body: plain + SIGNED_BY_CLAUDE });
 });
 

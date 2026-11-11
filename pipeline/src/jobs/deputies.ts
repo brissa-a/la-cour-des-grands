@@ -16,10 +16,21 @@ export const actors = source({
   maxAgeHours: 12,
 });
 
-export type DeputyId = string & { readonly __brand: "DeputyId" };
+// Anyone the Assembly's open data names: a deputy, a minister, a senator.
+export type ActorId = string & { readonly __actor: "ActorId" };
+
+export type DeputyId = ActorId & { readonly __brand: "DeputyId" };
+
+const ACTOR_ID = /^PA\d+$/;
+
+export function actorId(value: string): ActorId {
+  if (!ACTOR_ID.test(value)) throw new Error(`Invalid actor id: ${value}`);
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the format test above proves an actor id
+  return value as ActorId;
+}
 
 export function deputyId(value: string): DeputyId {
-  if (!/^PA\d+$/.test(value)) throw new Error(`Invalid deputy id: ${value}`);
+  if (!ACTOR_ID.test(value)) throw new Error(`Invalid deputy id: ${value}`);
   // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the format test above proves a deputy id
   return value as DeputyId;
 }

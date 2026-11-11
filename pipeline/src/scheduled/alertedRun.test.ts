@@ -8,7 +8,7 @@ import { temporaryDir, temporaryRoot } from "../publication/snapshots.fixture.ts
 import { EventEmitter } from "node:events";
 import { strToU8, zipSync } from "fflate";
 import { NO_KEY_LINE, alertedRun } from "./alertedRun.ts";
-import type { Prompt, Writer, Written } from "./claude.ts";
+import { NO_USAGE, type Prompt, type Writer, type Written } from "./claude.ts";
 import type { SourceReaders } from "./context.ts";
 import { type Fetch, MAX_BODY_BYTES, ntfyToken } from "./ntfy.ts";
 import type { Stops } from "./supervise.ts";
@@ -309,7 +309,7 @@ function writing(answer: () => Promise<Written>) {
 }
 
 test("a run that publishes over an earlier version sends its technical summary, then the news Claude wrote from what that version brings, in Markdown on its own topic", async () => {
-  const { writer, prompts } = writing(() => Promise.resolve({ kind: "text", text: "L'article 2 du **projet de loi sur l'eau** est adopté.", usage: { searches: 0, inputTokens: 10, outputTokens: 5 } }));
+  const { writer, prompts } = writing(() => Promise.resolve({ kind: "text", passages: [{ text: "L'article 2 du **projet de loi sur l'eau** est adopté.", cited: [] }], usage: { searches: 0, inputTokens: 10, outputTokens: 5 } }));
   const run = await scenario("published-over", undefined, versions, 2, writer);
   assert.deepEqual([run.code, run.topic, run.title, run.markdown, run.body], [0, "/lcdg_pipeline-done", "Data published: 1 new votes", null, TECHNICAL]);
   assert.deepEqual(run.more, [
@@ -320,16 +320,16 @@ test("a run that publishes over an earlier version sends its technical summary, 
 });
 
 test("Claude is sent what the Assembly's open data says of the new votes, each archive that cannot be read only logged; without a key no archive is read", async () => {
-  const scrutin = { scrutin: { demandeur: { texte: "Présidente de séance" }, objet: { dossierLegislatif: null } } };
+  const scrutin = { scrutin: { demandeur: { texte: "Présidente de séance" }, objet: { dossierLegislatif: { dossierRef: "DLR5L17N1" } } } };
   const read: string[] = [];
   const sources: SourceReaders = {
     actors: () => (read.push("actors"), Promise.reject(new Error("ENOENT actors"))),
     votes: () => (read.push("votes"), Promise.resolve(zipSync({ "json/VTANR5L17V2.json": strToU8(JSON.stringify(scrutin)) }))),
     dossiers: () => (read.push("dossiers"), Promise.reject(new Error("fetch failed"))),
   };
-  const { writer, prompts } = writing(() => Promise.resolve({ kind: "text", text: "Adopté.", usage: { searches: 0, inputTokens: 10, outputTokens: 5 } }));
+  const { writer, prompts } = writing(() => Promise.resolve({ kind: "text", passages: [{ text: "Adopté.", cited: [] }], usage: { searches: 0, inputTokens: 10, outputTokens: 5 } }));
   const run = await scenario("published-over", undefined, versions, 2, writer, sources);
-  assert.match(prompts[0]?.user ?? "", /"title":"l'article 2",.*"requested_by":\["Présidente de séance"\]/);
+  assert.match(prompts[0]?.user ?? "", /"title":"l'article 2",.*"requested_by":\["Présidente de séance"\],"dossier":"DLR5L17N1"/);
   assert.deepEqual(read.toSorted(), ["actors", "dossiers", "votes"]);
   assert.ok(run.logged.includes("News context without actors: ENOENT actors") && run.logged.includes("News context without dossiers: fetch failed"), run.logged.join("\n"));
   read.length = 0;
@@ -355,7 +355,7 @@ test("however long the technical summary of a keyless run, it ends on the line a
 });
 
 test("Claude failing leaves the technical summary as it is and sends the automatic news saying why, the reason logged without the key", async () => {
-  const { writer } = writing(() => Promise.resolve({ kind: "failed", failure: { kind: "status", status: 401 }, reason: "401 invalid x-api-key [ANTHROPIC_API_KEY]" }));
+  const { writer } = writing(() => Promise.resolve({ kind: "failed", failure: { kind: "status", status: 401 }, reason: "401 invalid x-api-key [ANTHROPIC_API_KEY]", usage: NO_USAGE }));
   const run = await scenario("published-over", undefined, versions, 2, writer);
   assert.deepEqual([run.code, run.body], [0, TECHNICAL]);
   assert.deepEqual(
@@ -381,6 +381,7 @@ test("a version that brings no vote nor deputy over the previous one sends no ne
     unasked,
   );
   assert.deepEqual([run.code, run.topic, run.more], [0, "/lcdg_pipeline-done", []]);
+  assert.deepEqual(run.logged.filter((line) => line.startsWith("News context")), []);
 });
 
 test("a run that publishes nothing new, or whose candidate is set aside, sends no news and says nothing of the key", async () => {

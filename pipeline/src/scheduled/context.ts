@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { type JsonRecord, fieldOf, isRecord, oneOrMany, optionalText, parseJson, record, text } from "../core/json.ts";
 import { SOURCES_DIR } from "../core/source.ts";
 import { type IsoDate, isoDate } from "../core/types.ts";
-import { ACTORS_SOURCE, type DeputyId, LEGISLATURE } from "../jobs/deputies.ts";
+import { ACTORS_SOURCE, type ActorId, type DeputyId, LEGISLATURE, actorId } from "../jobs/deputies.ts";
 import { VOTES_SOURCE, type VoteId } from "../jobs/votes.ts";
 import { reasonOf } from "../publication/publish.ts";
 import type { Changes, Member } from "./news.ts";
@@ -19,18 +19,12 @@ export function dossierRef(value: string): DossierRef {
   return value as DossierRef;
 }
 
-export type ActorId = string & { readonly __brand: "ActorId" };
-
-export function actorId(value: string): ActorId {
-  if (!/^PA\d+$/.test(value)) throw new Error(`Invalid actor id: ${value}`);
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the format test above proves an actor id, a deputy's or anyone else's
-  return value as ActorId;
-}
-
 export type Term = {
   readonly electedOn: IsoDate | null;
   readonly tookOffice: IsoDate;
   readonly startCause: string | null;
+  // What the start cause says of the deputy replaced, such as « élu au Sénat ».
+  readonly predecessor: string | null;
   readonly leftOffice: IsoDate | null;
   readonly endReason: string | null;
   readonly substitutes: readonly ActorId[];
@@ -86,24 +80,30 @@ export function voteContextOf(scrutin: JsonRecord): VoteContext {
 
 const mandatesOf = (acteur: JsonRecord): JsonRecord[] => oneOrMany(fieldOf(acteur.mandats, "mandat")).filter(isRecord);
 
+export const predecessorOf = (startCause: string | null): string | null => nonEmpty(/remplacement d'un député (.*)/i.exec(String(startCause))?.[1]);
+
 // The latest seat at the Assembly in this legislature: for a newcomer the one starting, for someone leaving the one ending.
 export function termOf(acteur: JsonRecord): Term | null {
   const terms = mandatesOf(acteur)
     .filter((m) => m.typeOrgane === "ASSEMBLEE" && m.legislature === LEGISLATURE)
-    .map((m): Term => ({
-      electedOn: dayOf(m.dateDebut),
-      tookOffice: isoDate(text(fieldOf(m.mandature, "datePriseFonction"), "datePriseFonction")),
-      startCause: nonEmpty(fieldOf(m.election, "causeMandat")),
-      leftOffice: dayOf(m.dateFin),
-      endReason: nonEmpty(fieldOf(m.mandature, "causeFin")),
-      substitutes: oneOrMany(fieldOf(m.suppleants, "suppleant")).map((s) => actorId(text(fieldOf(s, "suppleantRef"), "suppleantRef"))),
-    }));
+    .map((m): Term => {
+      const startCause = nonEmpty(fieldOf(m.election, "causeMandat"));
+      return {
+        electedOn: dayOf(m.dateDebut),
+        tookOffice: isoDate(text(fieldOf(m.mandature, "datePriseFonction"), "datePriseFonction")),
+        startCause,
+        predecessor: predecessorOf(startCause),
+        leftOffice: dayOf(m.dateFin),
+        endReason: nonEmpty(fieldOf(m.mandature, "causeFin")),
+        substitutes: oneOrMany(fieldOf(m.suppleants, "suppleant")).map((s) => actorId(text(fieldOf(s, "suppleantRef"), "suppleantRef"))),
+      };
+    });
   return terms.toSorted((a, b) => a.tookOffice.localeCompare(b.tookOffice)).at(-1) ?? null;
 }
 
 // Elected as the substitute at the very election that seated the one leaving: no new election seated them.
 export const tookOverAsSubstitute = (arrived: DeputyId, arriving: Term, leaving: Term): boolean =>
-  leaving.substitutes.includes(actorId(arrived)) && arriving.electedOn !== null && arriving.electedOn === leaving.electedOn;
+  leaving.substitutes.includes(arrived) && arriving.electedOn !== null && arriving.electedOn === leaving.electedOn;
 
 function nameOf(acteur: JsonRecord): string {
   const ident = record(fieldOf(acteur.etatCivil, "ident"), "ident");
@@ -171,79 +171,12 @@ export function resolved({ initiators, ...dossier }: DossierDraft, actors: Reado
   return { ...dossier, initiatedBy };
 }
 
-const unzipped = (zip: Uint8Array, names: ReadonlySet<string>): Map<string, JsonRecord> =>
-  new Map(
-    Object.entries(unzipSync(zip, { filter: (file) => names.has(file.name.split("/").at(-1) ?? "") })).map(([name, content]) => [
-      name.split("/").at(-1) ?? name,
-      record(parseJson(strFromU8(content)), name),
-    ]),
-  );
-
 const json = (id: string): string => `${id}.json`;
-
-export type Sources = { readonly actors: Uint8Array | null; readonly votes: Uint8Array | null; readonly dossiers: Uint8Array | null };
 
 const membersOf = ({ deputies }: Changes): Member[] =>
   deputies.flatMap((change) => (change.kind === "replacement" ? [change.arrived, change.left] : change.kind === "group" ? [] : [change.deputy]));
 
-function votesContext(changes: Changes, zip: Uint8Array): Map<VoteId, VoteContext> {
-  const files = unzipped(zip, new Set(changes.votes.map((v) => json(v.id))));
-  return new Map(
-    changes.votes.flatMap((v) => {
-      const file = files.get(json(v.id));
-      return file === undefined ? [] : [[v.id, voteContextOf(record(file.scrutin, `${v.id} scrutin`))] as const];
-    }),
-  );
-}
-
-// Each source adds its part, the others standing without it: what cannot be read is only told.
-export function contextOf(changes: Changes, sources: Sources): { readonly context: Context; readonly problems: readonly string[] } {
-  const problems: string[] = [];
-  const attempt = <T>(what: string, fallback: T, work: () => T): T => {
-    try {
-      return work();
-    } catch (error) {
-      problems.push(`${what}: ${reasonOf(error)}`);
-      return fallback;
-    }
-  };
-  const { actors, votes: votesZip, dossiers: dossiersZip } = sources;
-  const votes = votesZip === null ? new Map<VoteId, VoteContext>() : attempt("votes", new Map<VoteId, VoteContext>(), () => votesContext(changes, votesZip));
-  const refs = new Set([...votes.values()].flatMap((v) => v.dossier ?? []));
-  const drafts =
-    dossiersZip === null
-      ? new Map<DossierRef, DossierDraft>()
-      : attempt("dossiers", new Map<DossierRef, DossierDraft>(), () => {
-          const files = unzipped(dossiersZip, new Set([...refs].map(json)));
-          return new Map([...refs].flatMap((ref) => {
-            const file = files.get(json(ref));
-            return file === undefined ? [] : [[ref, dossierOf(record(file.dossierParlementaire, `${ref} dossierParlementaire`))] as const];
-          }));
-        });
-  const members = membersOf(changes);
-  const wanted = new Set([...members.map((m) => actorId(m.id)), ...[...drafts.values()].flatMap((d) => d.initiators.map((i) => i.actor))]);
-  const acteurs =
-    actors === null
-      ? new Map<ActorId, JsonRecord>()
-      : attempt("actors", new Map<ActorId, JsonRecord>(), () => {
-          const files = unzipped(actors, new Set([...wanted].map(json)));
-          return new Map([...wanted].flatMap((id) => {
-            const file = files.get(json(id));
-            return file === undefined ? [] : [[id, record(file.acteur, `${id} acteur`)] as const];
-          }));
-        });
-  const terms = attempt("terms", new Map<DeputyId, Term>(), () =>
-    new Map(members.flatMap((m) => {
-      const acteur = acteurs.get(actorId(m.id));
-      const term = acteur === undefined ? null : termOf(acteur);
-      return term === null ? [] : [[m.id, term] as const];
-    })),
-  );
-  const dossiers = attempt("initiators", new Map<DossierRef, Dossier>(), () => new Map([...drafts].map(([ref, draft]) => [ref, resolved(draft, acteurs)] as const)));
-  return { context: { terms, votes, dossiers }, problems };
-}
-
-export type SourceReaders = { readonly [K in keyof Sources]: () => Promise<Uint8Array> };
+export type SourceReaders = { readonly actors: () => Promise<Uint8Array>; readonly votes: () => Promise<Uint8Array>; readonly dossiers: () => Promise<Uint8Array> };
 
 export type Fetcher = (url: string, init: { readonly signal: AbortSignal }) => Promise<Response>;
 
@@ -260,15 +193,67 @@ export function sourceReaders(pipelineDir: string, readBytes: (path: string) => 
   };
 }
 
+// Each archive, and each record in it, adds its part, the others standing without it: what cannot be read is only logged.
 export async function readContext(changes: Changes, readers: SourceReaders, log: (line: string) => void): Promise<Context> {
-  const problems: string[] = [];
-  const read = (what: keyof Sources): Promise<Uint8Array | null> =>
+  const without = (what: string, error: unknown): void => log(`News context without ${what}: ${reasonOf(error)}`);
+  const read = (what: keyof SourceReaders): Promise<Uint8Array | null> =>
     readers[what]().catch((error: unknown) => {
-      problems.push(`${what}: ${reasonOf(error)}`);
+      without(what, error);
       return null;
     });
-  const [actors, votes, dossiers] = await Promise.all([read("actors"), read("votes"), read("dossiers")]);
-  const { context, problems: unread } = contextOf(changes, { actors, votes, dossiers });
-  for (const problem of [...problems, ...unread]) log(`News context without ${problem}`);
-  return context;
+  const filesOf = (what: keyof SourceReaders, zip: Uint8Array | null, ids: ReadonlySet<string>): Map<string, Uint8Array> => {
+    if (zip === null || ids.size === 0) return new Map();
+    const baseName = (path: string): string => path.split("/").at(-1) ?? path;
+    try {
+      const names = new Set([...ids].map(json));
+      return new Map(Object.entries(unzipSync(zip, { filter: (file) => names.has(baseName(file.name)) })).map(([path, content]) => [baseName(path), content]));
+    } catch (error) {
+      without(what, error);
+      return new Map();
+    }
+  };
+  const each = <K extends string, V>(what: string, keys: Iterable<K>, valueOf: (key: K) => V | null): Map<K, V> =>
+    new Map(
+      [...keys].flatMap((key) => {
+        try {
+          const value = valueOf(key);
+          return value === null ? [] : [[key, value] as const];
+        } catch (error) {
+          without(`${what} ${key}`, error);
+          return [];
+        }
+      }),
+    );
+  const fileOf = (files: ReadonlyMap<string, Uint8Array>, id: string, field: string): JsonRecord | null => {
+    const content = files.get(json(id));
+    return content === undefined ? null : record(fieldOf(parseJson(strFromU8(content)), field), field);
+  };
+
+  const [actorsZip, votesZip] = await Promise.all([read("actors"), read("votes")]);
+  const voteIds = new Set(changes.votes.map((v) => v.id));
+  const scrutins = filesOf("votes", votesZip, voteIds);
+  const votes = each("vote", voteIds, (id) => {
+    const scrutin = fileOf(scrutins, id, "scrutin");
+    return scrutin === null ? null : voteContextOf(scrutin);
+  });
+  const refs = new Set([...votes.values()].flatMap((v) => v.dossier ?? []));
+  const dossiersZip = refs.size === 0 ? null : await read("dossiers");
+  const dossierFiles = filesOf("dossiers", dossiersZip, refs);
+  const drafts = each("dossier", refs, (ref) => {
+    const raw = fileOf(dossierFiles, ref, "dossierParlementaire");
+    return raw === null ? null : dossierOf(raw);
+  });
+  const members = membersOf(changes);
+  const wanted = new Set<ActorId>([...members.map((m) => m.id), ...[...drafts.values()].flatMap((d) => d.initiators.map((i) => i.actor))]);
+  const actorFiles = filesOf("actors", actorsZip, wanted);
+  const acteurs = each("actor", wanted, (id) => fileOf(actorFiles, id, "acteur"));
+  const terms = each("term of", members.map((m) => m.id), (id) => {
+    const acteur = acteurs.get(id);
+    return acteur === undefined ? null : termOf(acteur);
+  });
+  const dossiers = each("initiators of", drafts.keys(), (ref) => {
+    const draft = drafts.get(ref);
+    return draft === undefined ? null : resolved(draft, acteurs);
+  });
+  return { terms, votes, dossiers };
 }

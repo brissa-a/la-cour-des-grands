@@ -8,7 +8,7 @@ import { readChanges } from "./changes.ts";
 import type { Writer } from "./claude.ts";
 import { NO_CONTEXT, type SourceReaders, readContext } from "./context.ts";
 import { lastRun } from "./lastRun.ts";
-import type { Changes } from "./news.ts";
+import { type Changes, newsOf } from "./news.ts";
 import { MAX_BODY_BYTES, type NtfyDeps, type NtfyToken, clipped, publish } from "./ntfy.ts";
 import { type Exit, type Replacement, type RunRecord, notificationFor, replacementOf } from "./report.ts";
 import { type Command, type Stops, supervise } from "./supervise.ts";
@@ -92,7 +92,7 @@ async function sendNews({ root, token, ntfy, writer, sources }: AlertedRunDeps, 
     ntfy.log(`No news of ${version}: ${reasonOf(error)}`);
     return;
   }
-  const context = writer === null ? NO_CONTEXT : await readContext(changes, sources, ntfy.log);
+  const context = writer === null || newsOf(changes) === null ? NO_CONTEXT : await readContext(changes, sources, ntfy.log);
   const news = await writtenNews(changes, { writer, log: ntfy.log, context });
   if (news !== null) await publish(news, token, ntfy);
 }

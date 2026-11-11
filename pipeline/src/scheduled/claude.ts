@@ -18,8 +18,19 @@ export function anthropicKey(text: string | undefined): AnthropicKey | null {
   return key as AnthropicKey;
 }
 
-// Domains as the API takes them: bare ASCII host names, subdomains included.
-export type Search = { readonly maxUses: number; readonly domains: readonly string[] };
+// As the API takes a searchable domain: a bare ASCII host name, its subdomains included.
+export type Host = string & { readonly __brand: "Host" };
+
+export function host(value: string): Host {
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(value)) throw new Error(`Invalid host name: ${value}`);
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the format test above proves a bare host name
+  return value as Host;
+}
+
+// A site Claude may search, and how its text must name it.
+export type WebSource = { readonly host: Host; readonly name: string };
+
+export type Search = { readonly maxUses: number; readonly sources: readonly [WebSource, ...WebSource[]] };
 
 export type Prompt = { readonly system: string; readonly user: string; readonly search: Search | null };
 
@@ -27,34 +38,40 @@ export type Failure = { readonly kind: "status"; readonly status: number } | { r
 
 export type Usage = { readonly searches: number; readonly inputTokens: number; readonly outputTokens: number };
 
-// A failure's reason never holds the key.
+export const NO_USAGE: Usage = { searches: 0, inputTokens: 0, outputTokens: 0 };
+
+// A stretch of Claude's answer, with the addresses of the pages it cites, if any.
+export type Passage = { readonly text: string; readonly cited: readonly string[] };
+
+// A failure's reason never holds the key; its usage is what was spent before it.
 export type Written =
-  | { readonly kind: "text"; readonly text: string; readonly usage: Usage }
-  | { readonly kind: "failed"; readonly failure: Failure; readonly reason: string };
+  | { readonly kind: "text"; readonly passages: readonly Passage[]; readonly usage: Usage }
+  | { readonly kind: "failed"; readonly failure: Failure; readonly reason: string; readonly usage: Usage };
 
 export type Writer = (prompt: Prompt, signal: AbortSignal) => Promise<Written>;
 
 export type SdkFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+export const textOf = (passages: readonly Passage[]): string => passages.map((p) => p.text).join("");
+
 const failureOf = (error: unknown): Failure =>
   error instanceof Anthropic.APIError && typeof error.status === "number" ? { kind: "status", status: error.status } : { kind: "unreachable" };
 
-const searchTool = ({ maxUses, domains }: Search): Anthropic.WebSearchTool20260209 => ({
+const searchTool = ({ maxUses, sources }: Search): Anthropic.WebSearchTool20260209 => ({
   type: "web_search_20260209",
   name: "web_search",
   allowed_callers: ["direct"],
   max_uses: maxUses,
-  allowed_domains: [...domains],
+  allowed_domains: sources.map((source) => source.host),
   user_location: { type: "approximate", country: "FR", timezone: "Europe/Paris" },
 });
 
 // What comes after the last search: Claude's lines before or between searches are not the answer.
-function answerOf(content: readonly Anthropic.ContentBlock[]): string {
+function answerOf(content: readonly Anthropic.ContentBlock[]): Passage[] {
   const lastTool = content.findLastIndex((block) => block.type !== "text" && block.type !== "thinking" && block.type !== "redacted_thinking");
-  return content
-    .slice(lastTool + 1)
-    .flatMap((block) => (block.type === "text" ? [block.text] : []))
-    .join("");
+  return content.slice(lastTool + 1).flatMap((block) =>
+    block.type === "text" ? [{ text: block.text, cited: block.citations?.flatMap((citation) => (citation.type === "web_search_result_location" ? [citation.url] : [])) ?? [] }] : [],
+  );
 }
 
 const added = (usage: Usage, { usage: more }: Anthropic.Message): Usage => ({
@@ -70,7 +87,7 @@ export function claudeWriter(key: AnthropicKey, fetch?: SdkFetch): Writer {
     const tools = search === null ? [] : [searchTool(search)];
     const question: Anthropic.MessageParam = { role: "user", content: user };
     let content: Anthropic.ContentBlock[] = [];
-    let usage: Usage = { searches: 0, inputTokens: 0, outputTokens: 0 };
+    let usage: Usage = NO_USAGE;
     for (let continuation = 0; ; continuation++) {
       let message: Anthropic.Message;
       try {
@@ -86,13 +103,15 @@ export function claudeWriter(key: AnthropicKey, fetch?: SdkFetch): Writer {
           { signal },
         );
       } catch (error) {
-        return { kind: "failed", failure: failureOf(error), reason: withoutKey(reasonOf(error)) };
+        return { kind: "failed", failure: failureOf(error), reason: withoutKey(reasonOf(error)), usage };
       }
       content = [...content, ...message.content];
       usage = added(usage, message);
-      if (message.stop_reason === "pause_turn" && continuation < MAX_CONTINUATIONS) continue;
-      if (message.stop_reason !== "end_turn") return { kind: "failed", failure: { kind: "unfinished" }, reason: `stopped on ${String(message.stop_reason)}` };
-      return { kind: "text", text: answerOf(content), usage };
+      // max_uses counts per request, and changing it between resumptions would edit the tools of a turn: no resumption once the searches allowed are spent.
+      const searchesLeft = search !== null && usage.searches < search.maxUses;
+      if (message.stop_reason === "pause_turn" && continuation < MAX_CONTINUATIONS && searchesLeft) continue;
+      if (message.stop_reason !== "end_turn") return { kind: "failed", failure: { kind: "unfinished" }, reason: `stopped on ${String(message.stop_reason)} after ${usage.searches} web searches`, usage };
+      return { kind: "text", passages: answerOf(content), usage };
     }
   };
 }

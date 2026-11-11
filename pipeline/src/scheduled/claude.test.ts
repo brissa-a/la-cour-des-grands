@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type JsonRecord, fieldOf, list, parseJson, record } from "../core/json.ts";
-import { type SdkFetch, MAX_CONTINUATIONS, MODEL, anthropicKey, claudeWriter } from "./claude.ts";
+import { type Host, type SdkFetch, MAX_CONTINUATIONS, MODEL, NO_USAGE, anthropicKey, claudeWriter, host, textOf } from "./claude.ts";
 
 const KEY = "sk-ant-api03-0123456789abcdefghijABCDEFGHIJ_-xyz";
 const PROMPT = { system: "Tu écris une notification.", user: "Faits (JSON) :\n{}", search: null };
@@ -42,7 +42,14 @@ const message = (content: readonly object[], stop_reason: string | null = "end_t
     },
   });
 
-const SEARCH = { maxUses: 2, domains: ["assemblee-nationale.fr", "senat.fr"] };
+const SEARCH = {
+  maxUses: 2,
+  sources: [
+    { host: host("assemblee-nationale.fr"), name: "site de l'Assemblée" },
+    { host: host("senat.fr"), name: "site du Sénat" },
+  ],
+} as const;
+const ROOMY = { ...SEARCH, maxUses: 10 };
 const searched = (query: string, id: string) => [
   { type: "server_tool_use", id, name: "web_search", input: { query } },
   { type: "web_search_tool_result", tool_use_id: id, content: [{ type: "web_search_result", url: "https://www.senat.fr/x.html", title: "Sénat", page_age: null, encrypted_content: "e" }] },
@@ -59,9 +66,19 @@ test("an Anthropic key is read trimmed from its shape alone, so that an empty or
   }
 });
 
+test("a searchable site is given as a bare ASCII host name, as the API takes it, anything else refused", () => {
+  for (const name of ["senat.fr", "www2.assemblee-nationale.fr", "legifrance.gouv.fr", "ouest-france.fr", "a1.b2"]) assert.equal(host(name), name);
+  // @ts-expect-error a site to search is a Host, made by host() alone
+  const unchecked: Host = "senat.fr";
+  assert.equal(unchecked, "senat.fr");
+  for (const name of ["", "senat", ".senat.fr", "senat.fr.", "https://senat.fr", "senat.fr/x", "Senat.fr", "sénat.fr", " senat.fr", "senat.fr ", "*.senat.fr"]) {
+    assert.throws(() => host(name), new RegExp(`^Error: Invalid host name: ${RegExp.escape(name)}$`), name);
+  }
+});
+
 test("Claude is asked once, with the system prompt and a single user message, the key only in its header", async () => {
   const { fetch, seen } = answering(() => message([{ type: "text", text: "**Texte**" }], "end_turn", null));
-  assert.deepEqual(await claudeWriter(key(), fetch)(PROMPT, never), { kind: "text", text: "**Texte**", usage: { searches: 0, inputTokens: 15, outputTokens: 20 } });
+  assert.deepEqual(await claudeWriter(key(), fetch)(PROMPT, never), { kind: "text", passages: [{ text: "**Texte**", cited: [] }], usage: { searches: 0, inputTokens: 15, outputTokens: 20 } });
   assert.equal(seen.length, 1);
   const [request] = seen;
   assert.ok(request !== undefined);
@@ -92,8 +109,10 @@ test("with a search policy Claude may search the web, on those domains only, as 
   ]);
 });
 
-test("the text of an answer is what follows its last search, cited passages joined, its thinking and the lines before or between searches left out", async () => {
+test("the answer is what follows its last search, each passage with the pages it cites, its thinking and the lines before or between searches left out", async () => {
   const cited = { type: "web_search_result_location", url: "https://www.senat.fr/x.html", title: "Sénat", cited_text: "élu", encrypted_index: "i" };
+  const other = { type: "web_search_result_location", url: "https://lcp.fr/y", title: "LCP", cited_text: "dit", encrypted_index: "j" };
+  const notWeb = { type: "char_location", cited_text: "x", document_index: 0, document_title: null, start_char_index: 0, end_char_index: 1, file_id: null };
   const { fetch } = answering(() =>
     message(
       [
@@ -104,7 +123,7 @@ test("the text of an answer is what follows its last search, cited passages join
         { type: "thinking", thinking: "", signature: "s" },
         { type: "text", text: "Première partie, " },
         { type: "redacted_thinking", data: "r" },
-        { type: "text", text: "selon le Sénat", citations: [cited] },
+        { type: "text", text: "selon le Sénat", citations: [cited, notWeb, other] },
         { type: "thinking", thinking: "", signature: "t" },
         { type: "text", text: "." },
       ],
@@ -114,7 +133,11 @@ test("the text of an answer is what follows its last search, cited passages join
   );
   assert.deepEqual(await claudeWriter(key(), fetch)({ ...PROMPT, search: SEARCH }, never), {
     kind: "text",
-    text: "Première partie, selon le Sénat.",
+    passages: [
+      { text: "Première partie, ", cited: [] },
+      { text: "selon le Sénat", cited: ["https://www.senat.fr/x.html", "https://lcp.fr/y"] },
+      { text: ".", cited: [] },
+    ],
     usage: { searches: 2, inputTokens: 15, outputTokens: 20 },
   });
 });
@@ -123,13 +146,13 @@ test("without any search, the text of an answer is all its text blocks joined, i
   const { fetch } = answering(() => message([{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: "Un, " }, { type: "text", text: "deux, " }, { type: "text", text: "trois." }]));
   const written = await claudeWriter(key(), fetch)(PROMPT, never);
   assert.ok(written.kind === "text");
-  assert.equal(written.text, "Un, deux, trois.");
+  assert.equal(textOf(written.passages), "Un, deux, trois.");
 });
 
 test("a turn the API pauses during its searches is resumed with the same request and all Claude said so far, its usage added up", async () => {
   const answers = [message([{ type: "text", text: "Je cherche. " }, ...searched("député", "srvtoolu_1")], "pause_turn", 1), message([...searched("loi", "srvtoolu_2"), { type: "text", text: "Fini." }], "end_turn", 1)];
   const { fetch, seen } = answering(() => answers.shift() ?? assert.fail("asked once too often"));
-  assert.deepEqual(await claudeWriter(key(), fetch)({ ...PROMPT, search: SEARCH }, never), { kind: "text", text: "Fini.", usage: { searches: 2, inputTokens: 30, outputTokens: 40 } });
+  assert.deepEqual(await claudeWriter(key(), fetch)({ ...PROMPT, search: SEARCH }, never), { kind: "text", passages: [{ text: "Fini.", cited: [] }], usage: { searches: 2, inputTokens: 30, outputTokens: 40 } });
   const [first, second] = seen.map(bodyOf);
   assert.deepEqual(second?.tools, first?.tools);
   assert.deepEqual(second?.messages, [
@@ -138,17 +161,47 @@ test("a turn the API pauses during its searches is resumed with the same request
   ]);
 });
 
-test("a turn still paused after three resumptions is unfinished", async () => {
+test("a turn still paused after three resumptions is unfinished, with what it spent", async () => {
   const { fetch, seen } = answering(() => message(searched("député", "srvtoolu_1"), "pause_turn", 1));
-  assert.deepEqual(await claudeWriter(key(), fetch)({ ...PROMPT, search: SEARCH }, never), { kind: "failed", failure: { kind: "unfinished" }, reason: "stopped on pause_turn" });
+  assert.deepEqual(await claudeWriter(key(), fetch)({ ...PROMPT, search: ROOMY }, never), {
+    kind: "failed",
+    failure: { kind: "unfinished" },
+    reason: "stopped on pause_turn after 4 web searches",
+    usage: { searches: 1 + MAX_CONTINUATIONS, inputTokens: 15 * (1 + MAX_CONTINUATIONS), outputTokens: 20 * (1 + MAX_CONTINUATIONS) },
+  });
   assert.equal(seen.length, 1 + MAX_CONTINUATIONS);
   assert.equal(list(fieldOf(list(bodyOf(seen.at(-1)).messages, "messages")[1], "content"), "content").length, 2 * MAX_CONTINUATIONS);
 });
 
+test("a paused turn is not resumed once it has made the searches allowed, each request otherwise allowing as many again", async () => {
+  const { fetch, seen } = answering(() => message(searched("député", "srvtoolu_1"), "pause_turn", 1));
+  const written = await claudeWriter(key(), fetch)({ ...PROMPT, search: SEARCH }, never);
+  assert.deepEqual(written, { kind: "failed", failure: { kind: "unfinished" }, reason: "stopped on pause_turn after 2 web searches", usage: { searches: 2, inputTokens: 30, outputTokens: 40 } });
+  assert.equal(seen.length, SEARCH.maxUses);
+  assert.deepEqual(seen.map((request) => fieldOf(list(bodyOf(request).tools, "tools")[0], "max_uses")), [2, 2]);
+  const twice = answering(() => message(searched("député", "srvtoolu_1"), "pause_turn", 2));
+  assert.equal((await claudeWriter(key(), twice.fetch)({ ...PROMPT, search: SEARCH }, never)).kind, "failed");
+  assert.equal(twice.seen.length, 1);
+});
+
+test("a resumption that fails keeps what the turn had already spent", async () => {
+  const answers = [message(searched("député", "srvtoolu_1"), "pause_turn", 1), Response.json({ type: "error", error: { type: "invalid_request_error", message: "bad" } }, { status: 400 })];
+  const { fetch } = answering(() => answers.shift() ?? assert.fail("asked once too often"));
+  const written = await claudeWriter(key(), fetch)({ ...PROMPT, search: ROOMY }, never);
+  assert.ok(written.kind === "failed");
+  assert.deepEqual([written.failure, written.usage], [{ kind: "status", status: 400 }, { searches: 1, inputTokens: 15, outputTokens: 20 }]);
+});
+
 test("an answer that Claude did not finish, cut by its token limit or a refusal, is an unfinished failure, not a text", async () => {
   for (const stop of ["max_tokens", "refusal", null]) {
-    const { fetch } = answering(() => message([{ type: "text", text: "Un début" }], stop));
-    assert.deepEqual(await claudeWriter(key(), fetch)(PROMPT, never), { kind: "failed", failure: { kind: "unfinished" }, reason: `stopped on ${String(stop)}` });
+    const { fetch, seen } = answering(() => message([{ type: "text", text: "Un début" }], stop));
+    assert.deepEqual(await claudeWriter(key(), fetch)({ ...PROMPT, search: ROOMY }, never), {
+      kind: "failed",
+      failure: { kind: "unfinished" },
+      reason: `stopped on ${String(stop)} after 0 web searches`,
+      usage: { searches: 0, inputTokens: 15, outputTokens: 20 },
+    });
+    assert.equal(seen.length, 1);
   }
 });
 
@@ -156,7 +209,7 @@ test("a refused key, an overloaded API or a failed connection is a failure tried
   const refused = answering(() => Response.json({ type: "error", error: { type: "authentication_error", message: `invalid x-api-key ${KEY}` } }, { status: 401 }));
   const denied = await claudeWriter(key(), refused.fetch)(PROMPT, never);
   assert.ok(denied.kind === "failed");
-  assert.deepEqual(denied.failure, { kind: "status", status: 401 });
+  assert.deepEqual([denied.failure, denied.usage], [{ kind: "status", status: 401 }, NO_USAGE]);
   assert.match(denied.reason, /^401 .*invalid x-api-key \[ANTHROPIC_API_KEY\]/);
   assert.equal(refused.seen.length, 1);
   const overloaded = answering(() => Response.json({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, { status: 529 }));

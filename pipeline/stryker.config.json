@@ -47,6 +47,8 @@
     "src/scheduled/claude.ts",
     "src/scheduled/context.ts",
     "src/scheduled/writtenNews.ts",
+    "src/scheduled/sourced.ts",
+    "src/scheduled/newsPrompt.ts",
     "src/scheduled/supervise.ts",
     "src/scheduled/alertedRun.ts",
     "src/photos/child.ts",

@@ -1,10 +1,11 @@
 import type { IsoDate } from "../core/types.ts";
 import { reasonOf } from "../publication/publish.ts";
-import type { Failure, Prompt, Search, Usage, Writer, Written } from "./claude.ts";
+import { type Failure, NO_USAGE, type Prompt, type Search, type Usage, type Writer, type Written, textOf } from "./claude.ts";
 import { type Context, type Dossier, type DossierRef, NO_CONTEXT, tookOverAsSubstitute } from "./context.ts";
 import { type BulkScope, type Changes, type DeputyChange, type Member, type NewVote, newsOf } from "./news.ts";
 import { NEWS_PROMPT, NEWS_SEARCH, searchRules } from "./newsPrompt.ts";
 import { MAX_BODY_BYTES, type Notification } from "./ntfy.ts";
+import { unsourced } from "./sourced.ts";
 
 export const BY_CLAUDE = "Rédigé par Claude à partir des données de l'Assemblée.";
 export const BY_CLAUDE_SEARCHING = "Rédigé par Claude à partir des données de l'Assemblée et d'une recherche web.";
@@ -113,7 +114,8 @@ function deputyFacts(change: DeputyChange, context: Context) {
   switch (change.kind) {
     case "replacement": {
       const [arrivedTerm, leftTerm] = [context.terms.get(change.arrived.id), context.terms.get(change.left.id)];
-      const facts = { ...change, arrived: arriving(change.arrived, context), left: leaving(change.left, context) };
+      const because = arrivedTerm?.predecessor ?? null;
+      const facts = { ...change, arrived: arriving(change.arrived, context), left: leaving(change.left, context), ...(because === null ? {} : { left_because: because }) };
       return arrivedTerm === undefined || leftTerm === undefined ? facts : { ...facts, substitute: tookOverAsSubstitute(change.arrived.id, arrivedTerm, leftTerm) };
     }
     case "arrival":
@@ -181,6 +183,7 @@ const FORBIDDEN: readonly (readonly [RegExp, string])[] = [
   [/</, "HTML"],
   [/```|~~~/, "a code block"],
   [/:\/\//, "a web address"],
+  [/[\p{L}\d-]\.[a-z]{2,6}(?![\p{L}\d])/u, "a site's name"],
   [/\p{Cf}/u, "an invisible formatting character"],
 ];
 
@@ -212,34 +215,49 @@ function withinDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number
   });
 }
 
-type Outcome = { readonly kind: "accepted"; readonly body: string; readonly usage: Usage } | { readonly kind: "set-aside"; readonly setAside: SetAside; readonly reason: string };
+type Outcome = ({ readonly kind: "accepted"; readonly body: string } | { readonly kind: "set-aside"; readonly setAside: SetAside; readonly reason: string }) & { readonly usage: Usage };
 
-const setAside = (kind: SetAside, reason: string): Outcome => ({ kind: "set-aside", setAside: kind, reason });
+const setAside = (kind: SetAside, reason: string, usage: Usage = NO_USAGE): Outcome => ({ kind: "set-aside", setAside: kind, reason, usage });
+
+const sum = (a: Usage, b: Usage): Usage => ({ searches: a.searches + b.searches, inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens });
+
+function outcomeOf(written: Written, facts: string, search: Search | null): Outcome {
+  if (written.kind === "failed") return setAside({ kind: "failed", failure: written.failure }, written.reason, written.usage);
+  const searched = written.usage.searches > 0;
+  const signed = signedByClaude(textOf(written.passages), searched);
+  if (signed.kind === "refused") return setAside({ kind: "unusable" }, signed.reason, written.usage);
+  const flaw = unsourced(written.passages, search?.sources ?? [], facts, searched);
+  return flaw === null ? { ...signed, usage: written.usage } : setAside({ kind: "unusable" }, flaw, written.usage);
+}
+
+// Asked again without searching when searching may be the cause: a request refused as invalid, a turn left unfinished, an answer from searches unusable.
+const worthAskingWithoutSearch = (outcome: Outcome): outcome is Extract<Outcome, { readonly kind: "set-aside" }> =>
+  outcome.kind === "set-aside" &&
+  ((outcome.setAside.kind === "unusable" && outcome.usage.searches > 0) ||
+    (outcome.setAside.kind === "failed" && (outcome.setAside.failure.kind === "unfinished" || (outcome.setAside.failure.kind === "status" && outcome.setAside.failure.status === 400))));
 
 type Asked = { readonly writer: Writer; readonly deadlineMs: number; readonly context: Context; readonly search: Search | null; readonly log: (line: string) => void };
 
 async function claudeOutcome(changes: Changes, automatic: Notification, { writer, deadlineMs, context, search, log }: Asked): Promise<Outcome> {
   const facts = factsOf(changes, context);
   if (facts === null) return setAside({ kind: "too-many-facts" }, `the facts take over ${MAX_FACTS_BYTES} bytes, even counted`);
-  let written: Written | "late";
+  let outcome: Outcome | "late";
   try {
-    written = await withinDeadline(async (signal) => {
-      const first = await writer(promptOf(facts, automatic, search), signal);
-      if (search === null || first.kind !== "failed" || first.failure.kind !== "status" || first.failure.status !== 400) return first;
+    outcome = await withinDeadline(async (signal) => {
+      const first = outcomeOf(await writer(promptOf(facts, automatic, search), signal), facts, search);
+      if (search === null || !worthAskingWithoutSearch(first)) return first;
       log(`News asked again without web search: ${first.reason}`);
-      return writer(promptOf(facts, automatic, null), signal);
+      const second = outcomeOf(await writer(promptOf(facts, automatic, null), signal), facts, null);
+      return { ...second, usage: sum(first.usage, second.usage) };
     }, deadlineMs);
   } catch (error) {
     return setAside({ kind: "crashed" }, reasonOf(error));
   }
-  if (written === "late") return setAside({ kind: "late" }, `gave no answer within ${deadlineMs / 1000} s`);
-  if (written.kind === "failed") return setAside({ kind: "failed", failure: written.failure }, written.reason);
-  const checked = signedByClaude(written.text, written.usage.searches > 0);
-  return checked.kind === "accepted" ? { ...checked, usage: written.usage } : setAside({ kind: "unusable" }, checked.reason);
+  return outcome === "late" ? setAside({ kind: "late" }, `gave no answer within ${deadlineMs / 1000} s`) : outcome;
 }
 
-const usageLine = ({ searches, inputTokens, outputTokens }: Usage): string =>
-  `News written by Claude: ${searches} web ${searches === 1 ? "search" : "searches"}, ${inputTokens} input and ${outputTokens} output tokens`;
+const spent = ({ searches, inputTokens, outputTokens }: Usage): string =>
+  `${searches} web ${searches === 1 ? "search" : "searches"}, ${inputTokens} input and ${outputTokens} output tokens`;
 
 export type NewsDeps = {
   readonly writer: Writer | null;
@@ -258,10 +276,10 @@ export async function writtenNews(
   if (automatic === null) return null;
   const outcome = writer === null ? setAside({ kind: "no-key" }, "no ANTHROPIC_API_KEY") : await claudeOutcome(changes, automatic, { writer, deadlineMs, context, search, log });
   if (outcome.kind === "accepted") {
-    log(usageLine(outcome.usage));
+    log(`News written by Claude: ${spent(outcome.usage)}`);
     return { ...automatic, body: outcome.body };
   }
-  log(`News written automatically, Claude's set aside: ${outcome.reason}`);
+  log(`News written automatically, Claude's set aside: ${outcome.reason}${outcome.usage.inputTokens === 0 ? "" : ` (Claude used ${spent(outcome.usage)})`}`);
   const line = signature(automaticLine(outcome.setAside));
   const fallback = newsOf(changes, MAX_BODY_BYTES - Buffer.byteLength(line)) ?? automatic;
   return { ...fallback, body: fallback.body + line };

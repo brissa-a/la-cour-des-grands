@@ -159,7 +159,9 @@ test("a scheduled run that publishes over a previous version has the real Claude
   );
   assert.match(anthropic.received[0]?.body ?? "", /"model":"claude-sonnet-5-5"/);
   assert.match(anthropic.received[0]?.body ?? "", /"tools":\[\{"type":"web_search_20260209"/);
-  assert.match(run.stderr, /News context without dossiers: https:\/\/data\.assemblee-nationale\.fr\/\S+\/Dossiers_Legislatifs\.json\.zip is neither ntfy nor the Anthropic API/);
+  const cache = new URL("../../cache/sources/", import.meta.url).pathname;
+  assert.match(run.stderr, new RegExp(`News context without actors: ENOENT.*${RegExp.escape(cache)}acteurs-historique\\.zip`));
+  assert.match(run.stderr, new RegExp(`News context without votes: ENOENT.*${RegExp.escape(cache)}scrutins\\.zip`));
   assert.deepEqual(
     ntfy.received.map(({ path, title }) => ({ path, title })),
     [
