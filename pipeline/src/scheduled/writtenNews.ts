@@ -3,7 +3,7 @@ import { reasonOf } from "../publication/publish.ts";
 import { type Failure, NO_USAGE, type Prompt, type Search, type Usage, type Writer, type Written, textOf } from "./claude.ts";
 import { type Context, type Dossier, type DossierRef, NO_CONTEXT, tookOverAsSubstitute } from "./context.ts";
 import { type BulkScope, type Changes, type DeputyChange, type Member, type NewVote, newsOf } from "./news.ts";
-import { NEWS_PROMPT, NEWS_SEARCH, searchRules } from "./newsPrompt.ts";
+import { newsPrompt } from "./newsPrompt.ts";
 import { MAX_BODY_BYTES, type Notification } from "./ntfy.ts";
 import { unsourced } from "./sourced.ts";
 
@@ -167,9 +167,9 @@ export function factsOf(changes: Changes, context: Context = NO_CONTEXT): string
   return null;
 }
 
-export function promptOf(facts: string, automatic: Notification, search: Search | null = NEWS_SEARCH): Prompt {
+export function promptOf(facts: string, automatic: Notification, search: Search | null): Prompt {
   return {
-    system: search === null ? NEWS_PROMPT : NEWS_PROMPT + searchRules(search),
+    system: newsPrompt(search),
     user: `Faits (JSON) :\n${facts}\n\nTitre déjà affiché : ${automatic.title}\n\nVersion automatique :\n${automatic.body}`,
     search,
   };
@@ -264,13 +264,13 @@ export type NewsDeps = {
   readonly log: (line: string) => void;
   readonly deadlineMs?: number;
   readonly context?: Context;
-  readonly search?: Search | null;
+  readonly search: Search | null;
 };
 
 // Written by Claude from the computed changes alone; the automatic text stands in, saying why, whenever Claude's cannot be sent.
 export async function writtenNews(
   changes: Changes,
-  { writer, log, deadlineMs = NEWS_DEADLINE_MS, context = NO_CONTEXT, search = NEWS_SEARCH }: NewsDeps,
+  { writer, log, deadlineMs = NEWS_DEADLINE_MS, context = NO_CONTEXT, search }: NewsDeps,
 ): Promise<Notification | null> {
   const automatic = newsOf(changes);
   if (automatic === null) return null;

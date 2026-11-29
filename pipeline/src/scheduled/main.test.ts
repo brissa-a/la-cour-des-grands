@@ -14,7 +14,7 @@ const TOKEN = "tk_0123456789abcdefghij-_ABCDEFG";
 const KEY = "sk-ant-api03-0123456789abcdefghijABCDEFGHIJ_-xyz";
 
 function start(args: readonly string[], env: Readonly<Record<string, string>>) {
-  const { NTFY_TOKEN: _, LCDG_DATA_ROOT: __, ANTHROPIC_API_KEY: ___, ANTHROPIC_BASE_URL: ____, ANTHROPIC_AUTH_TOKEN: _____, ...inherited } = process.env;
+  const { NTFY_TOKEN: _, LCDG_DATA_ROOT: __, ANTHROPIC_API_KEY: ___, ANTHROPIC_BASE_URL: ____, ANTHROPIC_AUTH_TOKEN: _____, LCDG_NEWS_WEB_SEARCH: ______, ...inherited } = process.env;
   const child = spawn(process.execPath, [MAIN, ...args], { env: { ...inherited, ...env }, stdio: ["ignore", "pipe", "pipe"], signal: AbortSignal.timeout(30_000) });
   child.on("error", () => undefined);
   const ended = Promise.all([new Promise<number | null>((resolve) => child.on("close", resolve)), text(child.stdout), text(child.stderr)]).then(([code, stdout, stderr]) => ({
@@ -130,45 +130,50 @@ test("a scheduled run starts the pipeline at the lowest priority, passes it SIGT
   assert.deepEqual(await readdir(`${root}/v2`), [".runs"]);
 });
 
-test("a scheduled run that publishes over a previous version has the real Claude client write the news with the key it was given, then sends it to ntfy", async () => {
-  const root = await temporaryRoot();
-  const ntfy = await localNtfy((_, response) => {
-    response.end("{}");
-  });
-  const anthropic = await localNtfy((_, response) => {
-    const message = { id: "msg_1", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: "L'article 2 est adopté." }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } };
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(message));
-  });
-  const previous = "0123456789abcdef0123456789abcdef01234567";
-  const version = "6a64dfbf2449e4c8357bc0319b9fe0b747c577d9";
-  const run = await scheduled(["run"], {
-    LCDG_DATA_ROOT: root,
-    NTFY_TOKEN: TOKEN,
-    ANTHROPIC_API_KEY: ` ${KEY}\n`,
-    NODE_OPTIONS: `--import ${WIRING}`,
-    LOCAL_NTFY: ntfy.url,
-    LOCAL_ANTHROPIC: anthropic.url,
-    PIPELINE_PUBLISHES_OVER: `${previous} ${version}`,
-  });
-  ntfy.close();
-  anthropic.close();
-  assert.equal(run.code, 0, run.stderr);
-  assert.deepEqual(
-    anthropic.received.map(({ path, authorization }) => ({ path, authorization })),
-    [{ path: "/v1/messages", authorization: `Bearer ${KEY}` }],
-  );
-  assert.match(anthropic.received[0]?.body ?? "", /"model":"claude-sonnet-5-5"/);
-  assert.match(anthropic.received[0]?.body ?? "", /"tools":\[\{"type":"web_search_20260209"/);
-  const cache = new URL("../../cache/sources/", import.meta.url).pathname;
-  assert.match(run.stderr, new RegExp(`News context without actors: ENOENT.*${RegExp.escape(cache)}acteurs-historique\\.zip`));
-  assert.match(run.stderr, new RegExp(`News context without votes: ENOENT.*${RegExp.escape(cache)}scrutins\\.zip`));
-  assert.deepEqual(
-    ntfy.received.map(({ path, title }) => ({ path, title })),
-    [
-      { path: "/lcdg_pipeline-done", title: "Data published: 1 new votes" },
-      { path: "/lcdg_pipeline-news", title: "Assemblée : 1 scrutin" },
-    ],
-  );
-  assert.equal(ntfy.received[1]?.body, "L'article 2 est adopté.\n\n_Rédigé par Claude à partir des données de l'Assemblée._");
-  assert.ok(!`${run.stdout}${run.stderr}`.includes(KEY));
+test("a scheduled run that publishes over a previous version has the real Claude client write the news with the key it was given, searching the web only when LCDG_NEWS_WEB_SEARCH is on, then sends it to ntfy", async () => {
+  for (const [searchEnv, searching] of [[{}, false], [{ LCDG_NEWS_WEB_SEARCH: "on" }, true]] as const) {
+    const root = await temporaryRoot();
+    const ntfy = await localNtfy((_, response) => {
+      response.end("{}");
+    });
+    const anthropic = await localNtfy((_, response) => {
+      const message = { id: "msg_1", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: "L'article 2 est adopté." }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } };
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(message));
+    });
+    const previous = "0123456789abcdef0123456789abcdef01234567";
+    const version = "6a64dfbf2449e4c8357bc0319b9fe0b747c577d9";
+    const run = await scheduled(["run"], {
+      LCDG_DATA_ROOT: root,
+      NTFY_TOKEN: TOKEN,
+      ANTHROPIC_API_KEY: ` ${KEY}\n`,
+      NODE_OPTIONS: `--import ${WIRING}`,
+      LOCAL_NTFY: ntfy.url,
+      LOCAL_ANTHROPIC: anthropic.url,
+      PIPELINE_PUBLISHES_OVER: `${previous} ${version}`,
+      ...searchEnv,
+    });
+    ntfy.close();
+    anthropic.close();
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(
+      anthropic.received.map(({ path, authorization }) => ({ path, authorization })),
+      [{ path: "/v1/messages", authorization: `Bearer ${KEY}` }],
+    );
+    const body = anthropic.received[0]?.body ?? "";
+    assert.match(body, /"model":"claude-sonnet-5-5"/);
+    assert.equal(/"tools":\[\{"type":"web_search_20260209"/.test(body), searching, body);
+    assert.equal(/recherche web/i.test(body), searching, body);
+    const cache = new URL("../../cache/sources/", import.meta.url).pathname;
+    assert.match(run.stderr, new RegExp(`News context without actors: ENOENT.*${RegExp.escape(cache)}acteurs-historique\\.zip`));
+    assert.match(run.stderr, new RegExp(`News context without votes: ENOENT.*${RegExp.escape(cache)}scrutins\\.zip`));
+    assert.deepEqual(
+      ntfy.received.map(({ path, title }) => ({ path, title })),
+      [
+        { path: "/lcdg_pipeline-done", title: "Data published: 1 new votes" },
+        { path: "/lcdg_pipeline-news", title: "Assemblée : 1 scrutin" },
+      ],
+    );
+    assert.equal(ntfy.received[1]?.body, "L'article 2 est adopté.\n\n_Rédigé par Claude à partir des données de l'Assemblée._");
+    assert.ok(!`${run.stdout}${run.stderr}`.includes(KEY));
+  }
 });

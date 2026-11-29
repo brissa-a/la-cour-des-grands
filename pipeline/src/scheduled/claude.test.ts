@@ -184,6 +184,12 @@ test("a paused turn is not resumed once it has made the searches allowed, each r
   assert.equal(twice.seen.length, 1);
 });
 
+test("without web search a paused turn is never resumed: one request, unfinished", async () => {
+  const { fetch, seen } = answering(() => message([{ type: "text", text: "Un début" }], "pause_turn"));
+  assert.deepEqual(await claudeWriter(key(), fetch)(PROMPT, never), { kind: "failed", failure: { kind: "unfinished" }, reason: "stopped on pause_turn after 0 web searches", usage: { searches: 0, inputTokens: 15, outputTokens: 20 } });
+  assert.equal(seen.length, 1);
+});
+
 test("a resumption that fails keeps what the turn had already spent", async () => {
   const answers = [message(searched("député", "srvtoolu_1"), "pause_turn", 1), Response.json({ type: "error", error: { type: "invalid_request_error", message: "bad" } }, { status: 400 })];
   const { fetch } = answering(() => answers.shift() ?? assert.fail("asked once too often"));

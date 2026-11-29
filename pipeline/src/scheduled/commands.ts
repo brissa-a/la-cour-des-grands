@@ -4,8 +4,9 @@ import { parseOptions } from "../options.ts";
 import type { DataRoot } from "../publication/paths.ts";
 import { reasonOf } from "../publication/publish.ts";
 import { alertedRun } from "./alertedRun.ts";
-import { type AnthropicKey, MODEL, type Writer, anthropicKey } from "./claude.ts";
+import { type AnthropicKey, MODEL, type Search, type Writer, anthropicKey } from "./claude.ts";
 import type { SourceReaders } from "./context.ts";
+import { NEWS_SEARCH } from "./newsPrompt.ts";
 import { type Fetch, NTFY_USER, type NtfyToken, checkToken, ntfyToken } from "./ntfy.ts";
 import type { Stops } from "./supervise.ts";
 
@@ -18,7 +19,8 @@ const STOPPING: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
 export const USAGE = `usage: node src/scheduled/main.ts check | run [pipeline options]
   check  exits 0 once NTFY_TOKEN is a token ntfy accepts for ${NTFY_USER} and the data root is writable
   run    runs the pipeline once, then sends its outcome to ntfy and exits with its code
-ANTHROPIC_API_KEY, optional, lets Claude write the news; without it they are written automatically.`;
+ANTHROPIC_API_KEY, optional, lets Claude write the news; without it they are written automatically.
+LCDG_NEWS_WEB_SEARCH, on or off (the default), lets Claude search the web for the news.`;
 
 export type Signals = Pick<EventEmitter, "on" | "off">;
 
@@ -53,6 +55,16 @@ function keyOrNull(host: Host): AnthropicKey | null {
   return key;
 }
 
+// Off unless set to on exactly, so that a typo never turns searching on.
+function searchOrNull(host: Host): Search | null {
+  const raw = (host.env.LCDG_NEWS_WEB_SEARCH ?? "").trim();
+  if (raw === "on") return NEWS_SEARCH;
+  if (raw !== "" && raw !== "off") host.error(`LCDG_NEWS_WEB_SEARCH is on or off, not ${JSON.stringify(raw)}: the news will be written without web search.`);
+  return null;
+}
+
+const searching = (search: Search | null): string => (search === null ? "without web search" : `with up to ${search.maxUses} web searches`);
+
 export async function writableDirectory(path: string): Promise<boolean> {
   try {
     await access(path, constants.W_OK);
@@ -86,7 +98,7 @@ export async function check(host: Host): Promise<number> {
     host.error(`ntfy refuses NTFY_TOKEN: ${verdict.reason}`);
     return EXIT_CONFIG;
   }
-  const news = keyOrNull(host) === null ? "news written without Claude, no ANTHROPIC_API_KEY" : `news written by ${MODEL}`;
+  const news = keyOrNull(host) === null ? "news written without Claude, no ANTHROPIC_API_KEY" : `news written by ${MODEL} ${searching(searchOrNull(host))}`;
   host.log(`Ready: data root ${root}, alerts to ntfy as ${NTFY_USER}, ${news}.`);
   return 0;
 }
@@ -119,6 +131,7 @@ export async function run(args: string[], host: Host): Promise<number> {
     token,
     ntfy: { fetcher: host.fetcher, sleep: host.sleep, log: host.error },
     writer: key === null ? null : host.writerFor(key),
+    search: searchOrNull(host),
     sources: host.sources,
     memoryEvents: () => host.readText(MEMORY_EVENTS).catch(() => null),
     host: host.hostname,

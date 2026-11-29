@@ -39,7 +39,7 @@ async function host(overrides: Partial<Host> = {}, answer: (url: string) => Resp
     return Promise.resolve(answer(url));
   };
   const defaults: Host = {
-    env: { ...process.env, NTFY_TOKEN: TOKEN, ANTHROPIC_API_KEY: undefined, LCDG_DATA_ROOT: dir, ENDING: ending },
+    env: { ...process.env, NTFY_TOKEN: TOKEN, ANTHROPIC_API_KEY: undefined, LCDG_NEWS_WEB_SEARCH: undefined, LCDG_DATA_ROOT: dir, ENDING: ending },
     fetcher,
     sleep: () => Promise.resolve(),
     setPriority: (priority) => recorded.priorities.push(priority),
@@ -214,7 +214,7 @@ test("a data root the scheduler cannot write names the user's uid, or a question
 
 test("the scheduler says at its start whether Claude writes the news, and reports a key it cannot use without refusing to start", async () => {
   for (const [ANTHROPIC_API_KEY, news, errors] of [
-    [` ${KEY}\n`, "news written by claude-sonnet-5-5", []],
+    [` ${KEY}\n`, "news written by claude-sonnet-5-5 without web search", []],
     [undefined, "news written without Claude, no ANTHROPIC_API_KEY", []],
     ["", "news written without Claude, no ANTHROPIC_API_KEY", []],
     [" \n", "news written without Claude, no ANTHROPIC_API_KEY", []],
@@ -224,6 +224,22 @@ test("the scheduler says at its start whether Claude writes the news, and report
     assert.equal(await check({ ...ready, env: { ...ready.env, ANTHROPIC_API_KEY } }), 0);
     assert.deepEqual([recorded.lines, recorded.errors], [[`Ready: data root ${dir}, alerts to ntfy as lcdg_pipeline, ${news}.`], errors]);
     assert.ok(!recorded.lines.join("").includes(KEY));
+  }
+});
+
+test("the web search for the news is on only when LCDG_NEWS_WEB_SEARCH says on, and any other value is reported and leaves it off", async () => {
+  const unknown = (value: string) => [`LCDG_NEWS_WEB_SEARCH is on or off, not ${JSON.stringify(value)}: the news will be written without web search.`];
+  for (const [LCDG_NEWS_WEB_SEARCH, news, errors] of [
+    [undefined, "without web search", []],
+    ["", "without web search", []],
+    ["off", "without web search", []],
+    [" on\n", "with up to 5 web searches", []],
+    ["true", "without web search", unknown("true")],
+    ["ON", "without web search", unknown("ON")],
+  ] as const) {
+    const { dir, recorded, host: ready } = await host();
+    assert.equal(await check({ ...ready, env: { ...ready.env, ANTHROPIC_API_KEY: KEY, LCDG_NEWS_WEB_SEARCH } }), 0);
+    assert.deepEqual([recorded.lines, recorded.errors], [[`Ready: data root ${dir}, alerts to ntfy as lcdg_pipeline, news written by claude-sonnet-5-5 ${news}.`], errors], String(LCDG_NEWS_WEB_SEARCH));
   }
 });
 

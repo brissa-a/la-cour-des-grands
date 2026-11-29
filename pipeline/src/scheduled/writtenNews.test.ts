@@ -6,7 +6,7 @@ import { voteId } from "../jobs/votes.ts";
 import { NO_USAGE, type Passage, type Prompt, type Usage, type Writer, type Written, host } from "./claude.ts";
 import { type Context, type Term, dossierRef } from "./context.ts";
 import { type Changes, type DeputyChange, type Member, type NewVote, newsOf } from "./news.ts";
-import { NEWS_PROMPT, NEWS_SEARCH, searchRules } from "./newsPrompt.ts";
+import { NEWS_SEARCH, newsPrompt } from "./newsPrompt.ts";
 import { MAX_BODY_BYTES } from "./ntfy.ts";
 import { BY_CLAUDE, MAX_FACTS_BYTES, countedFacts, factsOf, promptOf, signedByClaude, writtenNews } from "./writtenNews.ts";
 
@@ -25,6 +25,7 @@ const CHANGES: Changes = {
   deputies: [{ kind: "group", deputy: { id: deputyId("PA1"), name: "Jeanne Martin", group: "NI", constituency: { department: "Var", number: "7" } }, from: "LIOT" }],
 };
 
+const UNSEARCHED_PROMPT = newsPrompt(null);
 const SIGNED_BY_CLAUDE = `\n\n_${BY_CLAUDE}_`;
 const signedAutomatic = (cause: string): string => `\n\n_Résumé automatique à partir des données de l'Assemblée, sans Claude : ${cause}._`;
 
@@ -51,7 +52,7 @@ function writing(answer: (prompt: Prompt, signal: AbortSignal) => Promise<Writte
 
 test("Claude's answer becomes the body, signed as written by Claude, under the title and topic of the automatic news", async () => {
   const { writer, log, logged } = writing(() => text("\n**Projet de loi sur la forêt** : adopté, 300 pour, 200 contre.\n"));
-  const news = await writtenNews(CHANGES, { writer, log });
+  const news = await writtenNews(CHANGES, { writer, log, search: null });
   const automatic = newsOf(CHANGES);
   assert.ok(news !== null && automatic !== null);
   assert.deepEqual(news, { ...automatic, body: `**Projet de loi sur la forêt** : adopté, 300 pour, 200 contre.${SIGNED_BY_CLAUDE}` });
@@ -60,26 +61,26 @@ test("Claude's answer becomes the body, signed as written by Claude, under the t
 
 test("an answer drawing on web searches is signed as such, and what it cost is logged", async () => {
   const { writer, log, logged } = writing(() => text("Adopté.", { searches: 1, inputTokens: 50000, outputTokens: 900 }));
-  const news = await writtenNews(CHANGES, { writer, log });
+  const news = await writtenNews(CHANGES, { writer, log, search: NEWS_SEARCH });
   assert.equal(news?.body, "Adopté.\n\n_Rédigé par Claude à partir des données de l'Assemblée et d'une recherche web._");
   assert.deepEqual(logged, ["News written by Claude: 1 web search, 50000 input and 900 output tokens"]);
 });
 
 test("Claude is given the system prompt and, as its only message, the computed changes, the title shown and the automatic text, nothing else", async () => {
   const { writer, prompts, log } = writing(() => text("Texte."));
-  await writtenNews(CHANGES, { writer, log });
+  await writtenNews(CHANGES, { writer, log, search: null });
   const automatic = newsOf(CHANGES);
   assert.ok(automatic !== null);
   assert.deepEqual(prompts, [
     {
-      system: NEWS_PROMPT + searchRules(NEWS_SEARCH),
+      system: UNSEARCHED_PROMPT,
       user: `Faits (JSON) :\n${JSON.stringify(CHANGES)}\n\nTitre déjà affiché : Assemblée : 3 scrutins, 1 changement de groupe\n\nVersion automatique :\n${automatic.body}`,
-      search: NEWS_SEARCH,
+      search: null,
     },
   ]);
   const [facts = ""] = /^Faits \(JSON\) :\n(.*)$/m.exec(prompts[0]?.user ?? "")?.slice(1) ?? [];
   assert.deepEqual(JSON.parse(facts), JSON.parse(JSON.stringify(CHANGES)));
-  assert.deepEqual(promptOf(JSON.stringify(CHANGES), automatic), prompts[0]);
+  assert.deepEqual(promptOf(JSON.stringify(CHANGES), automatic, null), prompts[0]);
 });
 
 const failed =
@@ -217,18 +218,22 @@ test("the prompt names every field of the facts Claude is sent, whole or counted
     ...keysOf(JSON.stringify(countedFacts(CHANGES, CONTEXT))),
   ]);
   assert.ok(sent.has("substitute") && sent.has("last_step_on") && sent.has("left_because"));
-  assert.deepEqual([...sent].filter((key) => !new RegExp(`\\b${key}\\b`).test(NEWS_PROMPT)), []);
+  assert.deepEqual([...sent].filter((key) => !new RegExp(`\\b${key}\\b`).test(UNSEARCHED_PROMPT)), []);
 });
 
-test("without web search Claude is told nothing of it; with it, how many searches it has and the names to give its sites", () => {
+test("without web search Claude is told nothing of searching or sources; with it, how many searches it has, the names to give its sites, and what a source may add", () => {
   const automatic = newsOf(CHANGES);
   assert.ok(automatic !== null);
   const searching = promptOf("{}", automatic, { maxUses: 3, sources: [{ host: host("senat.fr"), name: "site du Sénat" }, { host: host("lcp.fr"), name: "LCP" }] });
-  assert.ok(searching.system.startsWith(NEWS_PROMPT) && searching.system.includes("jusqu'à 3 recherches web"));
+  assert.ok(searching.system.includes("jusqu'à 3 recherches web"));
   assert.ok(searching.system.includes("par l'un de ces noms exactement : « site du Sénat », « LCP » ;"), searching.system);
+  assert.ok(searching.system.includes("seulement en nombre, sauf un amendement adopté dont une source dit l'effet."));
+  assert.ok(searching.system.includes("Uniquement ce que disent les faits, les données ajoutées et, si tu en as consulté, des sources nommées :"));
   const plain = promptOf("{}", automatic, null);
-  assert.deepEqual([plain.system, plain.search], [NEWS_PROMPT, null]);
-  assert.doesNotMatch(NEWS_PROMPT, /recherche/i);
+  assert.deepEqual([plain.system, plain.search], [UNSEARCHED_PROMPT, null]);
+  assert.doesNotMatch(UNSEARCHED_PROMPT, /recherch|sourc|cit[eéa]|consult/i);
+  assert.ok(UNSEARCHED_PROMPT.includes("seulement en nombre.\n") && UNSEARCHED_PROMPT.includes("Uniquement ce que disent les faits et les données ajoutées :"));
+  assert.ok(UNSEARCHED_PROMPT.endsWith("Réponds uniquement par le corps de la notification, sans phrase avant ni après."));
 });
 
 test("Claude refused with web search as invalid, or stopped before the end, is asked once more without it, the cause logged and all it spent counted; refused without, or for its key, its rate or its reach, it is not asked again", async () => {
@@ -239,9 +244,9 @@ test("Claude refused with web search as invalid, or stopped before the end, is a
   ] as const) {
     const refusing = (prompt: Prompt): Promise<Written> => (prompt.search === null ? text("Sans recherche.") : failed(failure, reason, spent)());
     const { writer, prompts, log, logged } = writing(refusing);
-    const news = await writtenNews(CHANGES, { writer, log });
+    const news = await writtenNews(CHANGES, { writer, log, search: NEWS_SEARCH });
     assert.equal(news?.body, `Sans recherche.${SIGNED_BY_CLAUDE}`);
-    assert.deepEqual(prompts.map((p) => [p.search, p.system === NEWS_PROMPT]), [[NEWS_SEARCH, false], [null, true]]);
+    assert.deepEqual(prompts.map((p) => [p.search, p.system === UNSEARCHED_PROMPT]), [[NEWS_SEARCH, false], [null, true]]);
     assert.deepEqual(logged, [`News asked again without web search: ${reason}`, "News written by Claude: 2 web searches, 41000 input and 500 output tokens"]);
   }
   for (const [search, failure] of [
@@ -266,7 +271,7 @@ test("an answer from web searches that draws on a page without naming it is set 
     text("Le texte a été déposé par le Gouvernement."),
   ];
   const { writer, prompts, log, logged } = writing(() => answers.shift() ?? assert.fail("asked once too often"));
-  const news = await writtenNews(CHANGES, { writer, log });
+  const news = await writtenNews(CHANGES, { writer, log, search: NEWS_SEARCH });
   assert.equal(news?.body, `Le texte a été déposé par le Gouvernement.${SIGNED_BY_CLAUDE}`);
   assert.deepEqual(prompts.map((p) => p.search), [NEWS_SEARCH, null]);
   assert.deepEqual(logged, [
@@ -282,7 +287,7 @@ test("an answer from web searches quoting words found neither in the facts nor i
   ] as const) {
     const answers = [text(answer, { searches: 1, inputTokens: 30000, outputTokens: 700 }), text(answer, USAGE)];
     const { writer, log, logged } = writing(() => answers.shift() ?? assert.fail("asked once too often"));
-    const news = await writtenNews(CHANGES, { writer, log });
+    const news = await writtenNews(CHANGES, { writer, log, search: NEWS_SEARCH });
     assert.deepEqual(logged, [`News asked again without web search: ${reason}`, ...(answer.includes("NIS") ? ["News written by Claude: 1 web search, 31000 input and 900 output tokens"] : [`News written automatically, Claude's set aside: ${reason} (Claude used 1 web search, 31000 input and 900 output tokens)`])]);
     assert.equal(news?.body, answer.includes("NIS") ? `${answer}${SIGNED_BY_CLAUDE}` : automaticBody(CHANGES, "réponse inutilisable"));
   }
@@ -290,19 +295,19 @@ test("an answer from web searches quoting words found neither in the facts nor i
 
 test("an answer unusable although Claude did not search is not asked again", async () => {
   const { writer, prompts, log } = writing(() => text("Voir vie-publique.fr."));
-  const news = await writtenNews(CHANGES, { writer, log });
+  const news = await writtenNews(CHANGES, { writer, log, search: NEWS_SEARCH });
   assert.deepEqual([prompts.length, news?.body], [1, automaticBody(CHANGES, "réponse inutilisable")]);
 });
 
 test("an answer citing the pages it draws on, each named in its sentence, goes out signed as drawing on a web search", async () => {
   const { writer, log } = writing(() => passages([said("Selon LCP, "), said("il établit une liste d'entités essentielles.", LCP_PAGE)], { searches: 1, inputTokens: 30000, outputTokens: 700 }));
-  const news = await writtenNews(CHANGES, { writer, log });
+  const news = await writtenNews(CHANGES, { writer, log, search: NEWS_SEARCH });
   assert.equal(news?.body, "Selon LCP, il établit une liste d'entités essentielles.\n\n_Rédigé par Claude à partir des données de l'Assemblée et d'une recherche web._");
 });
 
 test("without a key, or when Claude fails, gives no answer in time, or answers nothing usable, the automatic text goes out, its signature saying why in a few words, and the reason is logged", async () => {
   const keyless: string[] = [];
-  const noKey = await writtenNews(CHANGES, { writer: null, log: (line) => keyless.push(line) });
+  const noKey = await writtenNews(CHANGES, { writer: null, log: (line) => keyless.push(line), search: null });
   assert.equal(noKey?.body, automaticBody(CHANGES, "pas de clé"));
   assert.deepEqual(keyless, ["News written automatically, Claude's set aside: no ANTHROPIC_API_KEY"]);
   const cases: readonly (readonly [(prompt: Prompt, signal: AbortSignal) => Promise<Written>, string, RegExp])[] = [
@@ -337,7 +342,7 @@ test("a writer that outlives the deadline is told to stop", async () => {
     signals.push(signal);
     return new Promise<Written>(() => undefined);
   });
-  await writtenNews(CHANGES, { writer, log, deadlineMs: 10 });
+  await writtenNews(CHANGES, { writer, log, deadlineMs: 10, search: null });
   assert.deepEqual(signals.map((s) => s.aborted), [true]);
 });
 
@@ -395,7 +400,7 @@ test("the automatic text, signed whatever the cause, stays within 4,095 bytes ho
     [null, "pas de clé"],
     [writing(() => assert.fail("Claude asked with too many facts")).writer, "trop de nouveautés"],
   ] as const) {
-    const news = await writtenNews(many, { writer, log: () => undefined });
+    const news = await writtenNews(many, { writer, log: () => undefined, search: null });
     assert.ok(news !== null);
     assert.ok(Buffer.byteLength(news.body) <= MAX_BODY_BYTES, String(Buffer.byteLength(news.body)));
     assert.ok(Buffer.byteLength(news.body) > MAX_BODY_BYTES - 40, String(Buffer.byteLength(news.body)));
@@ -406,7 +411,7 @@ test("the automatic text, signed whatever the cause, stays within 4,095 bytes ho
 
 test("when nothing is new there is no news, and Claude is not asked", async () => {
   const { writer, prompts, log } = writing(() => text("Texte."));
-  assert.equal(await writtenNews({ votes: [], deputies: [] }, { writer, log }), null);
+  assert.equal(await writtenNews({ votes: [], deputies: [] }, { writer, log, search: null }), null);
   assert.deepEqual(prompts, []);
 });
 
@@ -448,13 +453,13 @@ test("Claude is sent the facts whole up to 50,000 bytes, counted beyond, and is 
   assert.equal(factsOf(one("a".repeat(room + 1))), JSON.stringify(countedFacts(one("a".repeat(room + 1)))));
   const many: Changes = { votes: Array.from({ length: 400 }, (_, i) => vote(i + 1)), deputies: [] };
   const { writer, prompts, log } = writing(() => text("Texte."));
-  await writtenNews(many, { writer, log });
+  await writtenNews(many, { writer, log, search: null });
   assert.ok(Buffer.byteLength(JSON.stringify(many)) > MAX_FACTS_BYTES);
   assert.equal(prompts[0]?.user.split("\n")[1], JSON.stringify(countedFacts(many)));
   const member = (i: number) => ({ id: deputyId(`PA${i}`), name: "Jeanne Martin", group: "NI", constituency: { department: "Var", number: "7" } });
   const crowd: Changes = { votes: [], deputies: Array.from({ length: 1000 }, (_, i): DeputyChange => ({ kind: "replacement", arrived: member(i), left: member(i + 1000) })) };
   const overflowing = writing(() => assert.fail("Claude asked with too many facts"));
-  const news = await writtenNews(crowd, { writer: overflowing.writer, log: overflowing.log });
+  const news = await writtenNews(crowd, { writer: overflowing.writer, log: overflowing.log, search: null });
   assert.equal(factsOf(crowd), null);
   assert.equal(news?.body, automaticBody(crowd, "trop de nouveautés"));
   assert.deepEqual(overflowing.logged, ["News written automatically, Claude's set aside: the facts take over 50000 bytes, even counted"]);
