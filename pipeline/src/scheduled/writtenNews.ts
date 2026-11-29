@@ -3,7 +3,7 @@ import { reasonOf } from "../publication/publish.ts";
 import { type Failure, NO_USAGE, type Prompt, type Search, type Usage, type Writer, type Written, textOf } from "./claude.ts";
 import { type Context, type Dossier, type DossierRef, NO_CONTEXT, tookOverAsSubstitute } from "./context.ts";
 import { type BulkScope, type Changes, type DeputyChange, type Member, type NewVote, newsOf } from "./news.ts";
-import { newsPrompt } from "./newsPrompt.ts";
+import { NEWS_SEARCH, newsPrompt } from "./newsPrompt.ts";
 import { MAX_BODY_BYTES, type Notification } from "./ntfy.ts";
 import { unsourced } from "./sourced.ts";
 
@@ -219,14 +219,16 @@ type Outcome = ({ readonly kind: "accepted"; readonly body: string } | { readonl
 
 const setAside = (kind: SetAside, reason: string, usage: Usage = NO_USAGE): Outcome => ({ kind: "set-aside", setAside: kind, reason, usage });
 
-const sum = (a: Usage, b: Usage): Usage => ({ searches: a.searches + b.searches, inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens });
+// The second request carries no web_search tool: only the first one searches.
+const spentOnBoth = (first: Usage, second: Usage): Usage => ({ searches: first.searches, inputTokens: first.inputTokens + second.inputTokens, outputTokens: first.outputTokens + second.outputTokens });
 
 function outcomeOf(written: Written, facts: string, search: Search | null): Outcome {
   if (written.kind === "failed") return setAside({ kind: "failed", failure: written.failure }, written.reason, written.usage);
   const searched = written.usage.searches > 0;
   const signed = signedByClaude(textOf(written.passages), searched);
   if (signed.kind === "refused") return setAside({ kind: "unusable" }, signed.reason, written.usage);
-  const flaw = unsourced(written.passages, search?.sources ?? [], facts, searched);
+  // Without search, a site Claude names can only come from its memory: the names stay forbidden uncited.
+  const flaw = unsourced(written.passages, (search ?? NEWS_SEARCH).sources, facts, searched);
   return flaw === null ? { ...signed, usage: written.usage } : setAside({ kind: "unusable" }, flaw, written.usage);
 }
 
@@ -248,7 +250,7 @@ async function claudeOutcome(changes: Changes, automatic: Notification, { writer
       if (search === null || !worthAskingWithoutSearch(first)) return first;
       log(`News asked again without web search: ${first.reason}`);
       const second = outcomeOf(await writer(promptOf(facts, automatic, null), signal), facts, null);
-      return { ...second, usage: sum(first.usage, second.usage) };
+      return { ...second, usage: spentOnBoth(first.usage, second.usage) };
     }, deadlineMs);
   } catch (error) {
     return setAside({ kind: "crashed" }, reasonOf(error));

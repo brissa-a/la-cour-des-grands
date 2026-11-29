@@ -293,6 +293,15 @@ test("an answer from web searches quoting words found neither in the facts nor i
   }
 });
 
+test("without web search, an answer naming one of the sites it could search is set aside, since it cites nothing", async () => {
+  for (const answer of ["Selon LCP, il établit une liste d'entités essentielles.", "D'après le site du Sénat, le texte crée une agence."]) {
+    const { writer, prompts, log, logged } = writing(() => text(answer));
+    const news = await writtenNews(CHANGES, { writer, log, search: null });
+    assert.deepEqual([prompts.length, news?.body], [1, automaticBody(CHANGES, "réponse inutilisable")], answer);
+    assert.match(logged.join("\n"), /its answer names (LCP|site du Sénat) without citing it/, answer);
+  }
+});
+
 test("an answer unusable although Claude did not search is not asked again", async () => {
   const { writer, prompts, log } = writing(() => text("Voir vie-publique.fr."));
   const news = await writtenNews(CHANGES, { writer, log, search: NEWS_SEARCH });
