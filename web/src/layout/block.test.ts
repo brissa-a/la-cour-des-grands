@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { fitBlock, sameBlock, type Block } from "./block.ts"
+import { blockOnStage, fitBlock, sameBlock, type Block } from "./block.ts"
 
 const AREA = { left: 16, top: 16, right: 1044, bottom: 816 }
 
 test("in a wide area the figure takes the width left beside the 240 px legend, and the block is centred in height", () => {
   assert.deepEqual(fitBlock({ area: AREA, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }), {
+    scale: 1,
     figure: { left: 16, top: 204, right: 784, bottom: 716 },
     phrase: { left: 16, top: 116, width: 768 },
     legend: { left: 804, top: 204 },
@@ -14,35 +15,102 @@ test("in a wide area the figure takes the width left beside the 240 px legend, a
 
 test("in a low area the figure takes the height left under the phrase, and the block is centred in width", () => {
   assert.deepEqual(fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 500 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }), {
+    scale: 1,
     figure: { left: 261, top: 88, right: 879, bottom: 500 },
     phrase: { left: 261, top: 0, width: 618 },
     legend: { left: 899, top: 88 },
   })
 })
 
-test("a legend taller than the figure centres the block on itself, up to the area's height", () => {
+test("a legend taller than the figure centres the block on itself", () => {
   const tall = fitBlock({ area: AREA, ratio: 3, phraseHeight: 76, legendHeight: 400 })
+  assert.equal(tall.scale, 1)
   assert.deepEqual(tall.phrase, { left: 16, top: 172, width: 768 })
   assert.deepEqual(tall.legend, { left: 804, top: 260 })
-  const taller = fitBlock({ area: AREA, ratio: 3, phraseHeight: 76, legendHeight: 2000 })
-  assert.deepEqual(taller.phrase, { left: 16, top: 16, width: 768 })
 })
 
-test("a crowded area still gets a figure 200 px wide, from its top left corner", () => {
-  assert.deepEqual(fitBlock({ area: { left: 10, top: 20, right: 310, bottom: 120 }, ratio: 2, phraseHeight: 76, legendHeight: 100 }), {
-    figure: { left: 10, top: 108, right: 210, bottom: 208 },
-    phrase: { left: 10, top: 20, width: 200 },
-    legend: { left: 230, top: 108 },
+test("a legend exactly as tall as the room under the phrase keeps the texts at their size", () => {
+  assert.deepEqual(fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 418 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }), {
+    scale: 1,
+    figure: { left: 323, top: 88, right: 818, bottom: 418 },
+    phrase: { left: 323, top: 0, width: 495 },
+    legend: { left: 838, top: 88 },
   })
 })
 
-test("a block is the same only when every side of every part is", () => {
-  const block: Block = { figure: { left: 1, top: 2, right: 3, bottom: 4 }, phrase: { left: 5, top: 6, width: 7 }, legend: { left: 8, top: 9 } }
+test("a legend a little taller than the area shrinks the block by the first step of its texts that fits", () => {
+  assert.deepEqual(fitBlock({ area: { left: 16, top: 16, right: 970, bottom: 552 }, ratio: 1.5, phraseHeight: 76, legendHeight: 520 }), {
+    scale: 0.85,
+    figure: { left: 37, top: 92, right: 728, bottom: 552 },
+    phrase: { left: 37, top: 17, width: 691 / 0.85 },
+    legend: { left: 745, top: 92 },
+  })
+})
+
+test("a legend far taller than the area shrinks the whole block, texts included, to the area's height", () => {
+  assert.deepEqual(fitBlock({ area: AREA, ratio: 3, phraseHeight: 76, legendHeight: 2000 }), {
+    scale: 800 / 2088,
+    figure: { left: 16, top: 50, right: 944, bottom: 359 },
+    phrase: { left: 16, top: 16, width: 928 / (800 / 2088) },
+    legend: { left: 952, top: 50 },
+  })
+})
+
+test("the texts shrink a step rather than leave the figure under three quarters of the width it gets with the smallest texts", () => {
+  const block = fitBlock({ area: { left: 0, top: 0, right: 1000, bottom: 420 }, ratio: 2, phraseHeight: 288, legendHeight: 100 })
+  assert.equal(block.scale, 0.95)
+  assert.deepEqual(block.figure, { left: 242, top: 285, right: 512, bottom: 420 })
+  assert.deepEqual(block.legend, { left: 531, top: 285 })
+  assert.equal(fitBlock({ area: { left: 0, top: 0, right: 5000, bottom: 250 }, ratio: 4, phraseHeight: 188, legendHeight: 40 }).scale, 0.95)
+})
+
+test("a long phrase over a low area shrinks the texts until the figure under it is 200 px wide", () => {
+  const block = fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 300 }, ratio: 1.5, phraseHeight: 238, legendHeight: 100 })
+  assert.equal(block.scale, (300 - 200 / 1.5) / 250)
+  assert.equal(block.figure.right - block.figure.left, 200)
+})
+
+test("too narrow for the 240 px legend, the block keeps a figure 200 px wide and shrinks its texts, down to a quarter of their size", () => {
+  const narrow = fitBlock({ area: { left: 0, top: 0, right: 400, bottom: 800 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 })
+  assert.equal(narrow.scale, 200 / 260)
+  assert.deepEqual(narrow.figure, { left: 0, top: 307, right: 200, bottom: 440 })
+  assert.deepEqual(narrow.legend, { left: 215, top: 307 })
+  const quarter = fitBlock({ area: { left: 16, top: 16, right: 281, bottom: 816 }, ratio: 1.5, phraseHeight: 228, legendHeight: 330 })
+  assert.equal(quarter.scale, 0.25)
+  assert.deepEqual(quarter.figure, { left: 16, top: 380, right: 216, bottom: 513 })
+})
+
+test("narrower still, the block of the 200 px figure shrinks whole, figure included, to the area's width or height", () => {
+  assert.deepEqual(fitBlock({ area: { left: 16, top: 16, right: 280, bottom: 816 }, ratio: 1.5, phraseHeight: 228, legendHeight: 330 }), {
+    scale: 264 / 460,
+    figure: { left: 16, top: 390, right: 130, bottom: 466 },
+    phrase: { left: 16, top: 252, width: 114 / (264 / 460) },
+    legend: { left: 141, top: 390 },
+  })
+  assert.deepEqual(fitBlock({ area: { left: 10, top: 20, right: 310, bottom: 120 }, ratio: 2, phraseHeight: 76, legendHeight: 40 }), {
+    scale: 100 / 188,
+    figure: { left: 38, top: 67, right: 144, bottom: 120 },
+    phrase: { left: 38, top: 20, width: 106 / (100 / 188) },
+    legend: { left: 155, top: 67 },
+  })
+})
+
+test("the block is fitted in the stage's own coordinates, clear of the overlays and 16 px from its edges", () => {
+  const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
+  const bottomBar = { left: 396, top: 900, right: 1424, bottom: 940 }
+  const measures = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
+  assert.deepEqual(blockOnStage(stage, [bottomBar], measures), fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 828 }, ...measures }))
+  assert.equal(blockOnStage({ left: 380, top: 56, right: 412, bottom: 956 }, [], measures), null)
+})
+
+test("a block is the same only when its scale and every side of every part are", () => {
+  const block: Block = { scale: 1, figure: { left: 1, top: 2, right: 3, bottom: 4 }, phrase: { left: 5, top: 6, width: 7 }, legend: { left: 8, top: 9 } }
   assert.ok(sameBlock(block, { ...block }))
   assert.ok(sameBlock(null, null))
   assert.ok(!sameBlock(block, null))
   assert.ok(!sameBlock(null, block))
   const moved: Block[] = [
+    { ...block, scale: 0.5 },
     { ...block, figure: { ...block.figure, left: 0 } },
     { ...block, figure: { ...block.figure, top: 0 } },
     { ...block, figure: { ...block.figure, right: 0 } },

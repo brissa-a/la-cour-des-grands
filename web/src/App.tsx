@@ -16,13 +16,14 @@ import { arrange, FORMS, picksOf } from "./forms/registry.ts"
 import { Stage } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
 import { SideLegend } from "./layout/SideLegend.tsx"
-import { drawnEmptySeats, sideLegendOf } from "./layout/sideLegend.ts"
+import { drawnEmptySeats, highlightOf, sideLegendOf } from "./layout/sideLegend.ts"
 import { useBlockFit } from "./layout/useBlockFit.ts"
 import { VoteHeader } from "./layout/VoteHeader.tsx"
 import { VoteLine } from "./layout/VoteLine.tsx"
 import type { MotionPreference } from "./layout/staging.ts"
 import { useDrawing } from "./layout/useDrawing.ts"
-import { useStageFrame, type FigureArea } from "./layout/useStageFrame.ts"
+import type { FigureArea } from "./layout/freeArea.ts"
+import { useStageFrame } from "./layout/useStageFrame.ts"
 import { useStaging } from "./layout/useStaging.ts"
 import { useMediaQuery } from "./layout/useMediaQuery.ts"
 import type { Paint } from "./paint/paint.ts"
@@ -124,6 +125,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const [hint, setHint] = useState(() => !hasOpenedPanel())
   const [searchResults, setSearchResults] = useState(NO_IDS)
   const [hovered, setHovered] = useState<readonly DeputyId[] | null>(null)
+  const [legendLit, setLegendLit] = useState<readonly DeputyId[] | null>(null)
   const [showPhotos, setShowPhotos] = useState(() => readParam("showPic") === "true")
   const photos = useMemo(() => (showPhotos ? sitting.deputies.flatMap(deputy => (deputy.photo ? [deputy.photo] : [])) : NO_PHOTOS), [showPhotos, sitting])
   const [officialPages, setOfficialPages] = useState<ReadonlyMap<DeputyId, string>>(new Map())
@@ -321,7 +323,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     if (next) preview.show(next, null)
   }
 
-  const highlighted = useMemo(() => (hovered === null ? searchResults : new Set([...searchResults, ...hovered])), [searchResults, hovered])
+  const highlighted = useMemo(() => highlightOf(searchResults, hovered, legendLit), [searchResults, hovered, legendLit])
 
   const votePartsNow = useMemo(() => vote && voteParts(vote, drawn), [vote, drawn])
   const hoverPosition = (position: VotePosition | null) =>
@@ -359,11 +361,14 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   )
   const voteDate = readVote !== null && readVote.vote.id === remembered ? readVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
-  const voteKind = colored?.reading.source.kind === "vote" ? (vote?.vote.kind ?? null) : null
+  const legendVote = useMemo(
+    () => (colored?.reading.source.kind === "vote" && vote ? { kind: vote.vote.kind, tally: vote.reading.tally } : null),
+    [colored?.reading.source.kind, vote],
+  )
   const sideLegend = useMemo(
     () =>
-      colored && sideLegendOf({ legend: colored.paint.legend, vote: voteKind, hollow: staged.scene.hollow, emptySeats: drawnEmptySeats(staged.scene.marks) }),
-    [colored, voteKind, staged.scene],
+      colored && sideLegendOf({ legend: colored.paint.legend, vote: legendVote, hollow: staged.scene.hollow, emptySeats: drawnEmptySeats(staged.scene.marks) }),
+    [colored, legendVote, staged.scene],
   )
 
   if (colored === null) return null
@@ -515,12 +520,12 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
         {stage}
         {!phone && (
           <>
-            <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width } : UNPLACED}>
+            <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width, scale: `${block.scale}` } : UNPLACED}>
               <div ref={phraseRef}>
                 <PhraseBar phrase={phrase} onPick={pickInPhrase} />
               </div>
             </div>
-            <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top } : UNPLACED}>
+            <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top, scale: `${block.scale}` } : UNPLACED}>
               <div ref={legendRef}>
                 {sideLegend && (
                   <SideLegend
@@ -529,7 +534,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
                     colorOf={colored.paint.colorOf}
                     store={preview}
                     selected={ringed}
-                    onLight={setHovered}
+                    onLight={setLegendLit}
                   />
                 )}
               </div>

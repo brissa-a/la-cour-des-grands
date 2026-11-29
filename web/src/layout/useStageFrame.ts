@@ -1,10 +1,7 @@
 import { useCallback, useLayoutEffect, useState, type RefObject } from "react"
 import type { Frame, Framing, Screen } from "../forms/form.ts"
 import type { Rect } from "../preview/placement.ts"
-import { bleedBelow, freeArea, type Clearance } from "./freeArea.ts"
-
-// `boxed`: the figure is drawn in a box of the stage laid out beside its legend, unknown until that block is fitted.
-export type FigureArea = { readonly kind: "free"; readonly clearance: Clearance } | { readonly kind: "boxed"; readonly box: Rect | null }
+import { bleedBelow, figureRoom, type FigureArea } from "./freeArea.ts"
 
 const UNMEASURED: Framing = { kind: "unmeasured" }
 const CRAMPED: Framing = { kind: "cramped" }
@@ -44,15 +41,17 @@ function covers(): Element[] {
 }
 
 function framingOf(svg: SVGSVGElement, screen: Screen, figure: FigureArea): Framing {
-  const stage = svg.getBoundingClientRect()
-  const area = figure.kind === "free" ? freeArea(stage, overlays().map(o => o.getBoundingClientRect()), figure.clearance) : figure.box && onScreen(figure.box, stage)
-  if (figure.kind === "boxed" && area === null) return UNMEASURED
-  const frame = area && measureFrame(svg, area, covers(), screen)
-  return frame ? { kind: "fitted", frame } : CRAMPED
-}
-
-function onScreen(box: Rect, stage: Rect): Rect {
-  return { left: stage.left + box.left, top: stage.top + box.top, right: stage.left + box.right, bottom: stage.top + box.bottom }
+  const room = figureRoom(figure, svg.getBoundingClientRect(), overlays().map(o => o.getBoundingClientRect()))
+  switch (room.kind) {
+    case "unmeasured":
+      return UNMEASURED
+    case "cramped":
+      return CRAMPED
+    case "area": {
+      const frame = measureFrame(svg, room.area, covers(), screen)
+      return frame ? { kind: "fitted", frame } : CRAMPED
+    }
+  }
 }
 
 function measureFrame(svg: SVGSVGElement, area: Rect, covers: readonly Element[], screen: Screen): Frame | null {

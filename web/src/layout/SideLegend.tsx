@@ -3,7 +3,7 @@ import type { DeputyId } from "../data/assembly.ts"
 import type { Paint } from "../paint/paint.ts"
 import { cardShown, usePreview, type PreviewStore } from "../preview/previewStore.ts"
 import { numberFormat } from "../profile/format.ts"
-import { DARK, keyOfDeputy, litKey, membersLit, pressedOn, UNVOICED, type LegendValue, type Light, type RampLegend, type SideLegend as Model } from "./sideLegend.ts"
+import { DARK, keyOfDeputy, litKey, membersLit, pressedOn, rampAt, rampMark, UNVOICED, type LegendValue, type Light, type RampLegend, type SideLegend as Model } from "./sideLegend.ts"
 
 type Props = {
   legend: Model
@@ -25,7 +25,7 @@ export function SideLegend({ legend, colorOf, store, selected, onLight }: Props)
   useEffect(() => onLight(lit === null ? null : membersLit(legend, lit)), [legend, lit, onLight])
   useEffect(() => () => onLight(null), [onLight])
 
-  if (legend.kind === "ramp") return <Ramp legend={legend.legend} ticks={legend.ticks} colorOf={colorOf} focused={focused ?? selected} />
+  if (legend.kind === "ramp") return <Ramp legend={legend.legend} ticks={legend.ticks} colorOf={colorOf} focused={focused} selected={selected} />
 
   const mine = focused === null ? null : keyOfDeputy(legend, focused)
   const chosen = selected === null ? null : keyOfDeputy(legend, selected)
@@ -47,11 +47,11 @@ export function SideLegend({ legend, colorOf, store, selected, onLight }: Props)
     <div className="side-legend">
       <ul className="side-legend-list">
         {legend.kind === "values" ? legend.values.map(row) : legend.cast.map(row)}
-        {legend.kind === "values" && legend.emptySeats > 0 && (
+        {legend.kind === "values" && legend.emptySeats && (
           <li>
             <span className="side-legend-row">
               <span className="legend-dot hollow" />
-              <b>{legend.emptySeats}</b> {legend.emptySeats > 1 ? "sièges sans député" : "siège sans député"}
+              <b>{legend.emptySeats.count}</b> {legend.emptySeats.label}
             </span>
           </li>
         )}
@@ -59,7 +59,7 @@ export function SideLegend({ legend, colorOf, store, selected, onLight }: Props)
           <>
             <li className="side-legend-head" onPointerEnter={hoverOnly(() => setLight(current => ({ ...current, hovered: UNVOICED })))} onPointerLeave={() => setLight(current => ({ ...current, hovered: null }))}>
               <button type="button" className="side-legend-row" aria-pressed={light.pressed === UNVOICED} onClick={() => setLight(current => pressedOn(current, UNVOICED))}>
-                <b>{legend.unvoiced.members.length}</b> {legend.unvoiced.label}
+                <b>{legend.unvoiced.count}</b> {legend.unvoiced.label}
               </button>
               {infoButton}
             </li>
@@ -84,7 +84,7 @@ function ValueRow({ value, pressed, mine, chosen, onEnter, onLeave, onPress }: R
   const content = (
     <>
       <span className={value.hollow ? "legend-dot hollow" : "legend-dot"} style={value.hollow ? undefined : { background: value.color }} />
-      <b>{value.members.length}</b> {value.label}
+      <b>{value.count}</b> {value.label}
     </>
   )
   if (value.members.length === 0)
@@ -116,14 +116,13 @@ function hoverOnly(action: () => void) {
   }
 }
 
-type RampProps = { legend: RampLegend; ticks: readonly number[]; colorOf: Paint["colorOf"]; focused: DeputyId | null }
+type RampProps = { legend: RampLegend; ticks: readonly number[]; colorOf: Paint["colorOf"]; focused: DeputyId | null; selected: DeputyId | null }
 
-function Ramp({ legend, ticks, colorOf, focused }: RampProps) {
+function Ramp({ legend, ticks, colorOf, focused, selected }: RampProps) {
   const [from, to] = legend.gradient
   const unit = legend.unit ? ` ${legend.unit}` : ""
-  const span = legend.max - legend.min || 1
-  const at = (value: number) => `${((value - legend.min) / span) * 100}%`
-  const value = focused === null ? null : legend.valueOf(focused)
+  const at = (value: number) => `${rampAt(legend, value)}%`
+  const mark = rampMark(legend, focused, selected)
   return (
     <div className="side-legend side-ramp" role="group" aria-label={legend.title}>
       <div className="side-ramp-row">
@@ -139,10 +138,10 @@ function Ramp({ legend, ticks, colorOf, focused }: RampProps) {
             </span>
           ))}
           <span className="side-ramp-mean" style={{ left: at(legend.mean) }} />
-          {focused !== null && value !== null && (
-            <span className="side-ramp-mark" style={{ left: at(value), background: colorOf(focused) }}>
+          {mark && (
+            <span className="side-ramp-mark" style={{ left: `${mark.at}%`, background: colorOf(mark.id) }}>
               <b>
-                {numberFormat.format(value)}
+                {numberFormat.format(mark.value)}
                 {unit}
               </b>
             </span>

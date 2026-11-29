@@ -1,8 +1,5 @@
 import { useCallback, useLayoutEffect, useState, type RefObject } from "react"
-import { fitBlock, sameBlock, type Block } from "./block.ts"
-import { freeArea, type Clearance } from "./freeArea.ts"
-
-const MARGIN: Clearance = { x: 16, y: 16 }
+import { blockOnStage, sameBlock, type Block } from "./block.ts"
 
 type Parts = {
   readonly svg: RefObject<SVGSVGElement | null>
@@ -35,10 +32,6 @@ export function useBlockFit(enabled: boolean, ratio: number, { svg, phrase, lege
 }
 
 function measureBlock(svg: SVGSVGElement, phrase: HTMLElement, legend: HTMLElement, ratio: number): Block | null {
-  const stage = svg.getBoundingClientRect()
   const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect())
-  const area = freeArea(stage, overlays, MARGIN)
-  if (!area) return null
-  const inStage = { left: area.left - stage.left, top: area.top - stage.top, right: area.right - stage.left, bottom: area.bottom - stage.top }
-  return fitBlock({ area: inStage, ratio, phraseHeight: phrase.offsetHeight, legendHeight: legend.offsetHeight })
+  return blockOnStage(svg.getBoundingClientRect(), overlays, { ratio, phraseHeight: phrase.offsetHeight, legendHeight: legend.offsetHeight })
 }

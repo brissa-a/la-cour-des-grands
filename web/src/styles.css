@@ -146,9 +146,9 @@ a { color: var(--accent); }
 
 .stage-hint.masked { visibility: hidden; }
 
-.block-phrase { position: absolute; z-index: 11; display: flex; justify-content: center; }
+.block-phrase { position: absolute; z-index: 11; display: flex; justify-content: center; transform-origin: 0 0; }
 
-.block-legend { position: absolute; z-index: 10; width: 240px; }
+.block-legend { position: absolute; z-index: 10; width: 240px; transform-origin: 0 0; }
 
 .side-legend { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 18px; color: #d6d6d6; }
 
