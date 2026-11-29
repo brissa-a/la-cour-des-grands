@@ -10,7 +10,7 @@ import type { Intent } from "./viewState.ts"
 
 const REGION: CategoryFeature = { ...CIVILITY, key: "deputies/init.csv:region", title: "Région" }
 
-const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null })
+const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop" })
 
 const ROWS = rowsOf([...FEATURES, REGION])
 

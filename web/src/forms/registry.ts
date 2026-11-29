@@ -60,7 +60,7 @@ export const LAYOUTS: { readonly [F in FormName]: Chooser<F> } = {
   },
 }
 
-type FormsFor<K extends SourceKind> = { [F in FormName]: K extends MainKinds<F> ? F : never }[FormName]
+export type FormsFor<K extends SourceKind> = { [F in FormName]: K extends MainKinds<F> ? F : never }[FormName]
 
 export const DEFAULT_LAYOUT: { readonly [K in SourceKind]: FormsFor<K> } = { category: "columns", number: "columns", vote: "columns", seat: "hemicycle" }
 

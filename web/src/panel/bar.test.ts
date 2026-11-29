@@ -1,14 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { CategoryFeature } from "../data/features.ts"
 import { VOTE_COLOR, type View } from "../view/view.ts"
 import { AGE_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
 import { activeRowScroll, tabsOf, type Tabs } from "./bar.ts"
 import { panelRows, type LayoutOffer, type Row } from "./rows.ts"
 
-const REGION: CategoryFeature = { ...GROUP, key: "deputies/init.csv:region", title: "Région" }
-
-const ROWS = panelRows({ features: [...FEATURES, REGION], order: [GROUP.key], reading: readerOf([]), chosen: { number: 8427 }, votes: null })
+const ROWS = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen: { number: 8427 }, votes: null, screen: "phone" })
 
 export function singleTab(row: Row, offer: LayoutOffer): Tabs {
   // @ts-expect-error tabs offer at least two forms
@@ -20,13 +17,13 @@ const tabbed = (view: View) => {
   return tabs && [tabs.row.name, tabs.offers.map(offer => offer.label)]
 }
 
-test("the bar shows the forms of the row holding the layout, whatever the colour, and none when that row offers a single form", () => {
+test("the phone bar shows the forms of the row holding the layout, whatever the colour, and none for a feature, which keeps its columns alone on the phone", () => {
   assert.deepEqual(tabbed({ scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_COLUMNS }), ["Vote sur un scrutin", ["Colonnes", "Demi-anneaux"]])
   assert.deepEqual(tabbed({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: VOTE_RINGS }), ["Vote sur un scrutin", ["Colonnes", "Demi-anneaux"]])
   assert.deepEqual(tabbed({ scrutin: SCRUTIN, color: AGE_COLOR, layout: VOTE_RINGS }), ["Vote sur un scrutin", ["Colonnes", "Demi-anneaux"]])
   assert.equal(tabbed(DEFAULT_VIEW), null)
-  assert.deepEqual(tabbed({ scrutin: null, color: GROUP_COLOR, layout: GROUP_COLUMNS }), ["Groupe politique", ["Colonnes", "Demi-anneaux"]])
-  assert.equal(tabbed({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: { form: "columns", picks: { main: REGION } } }), null)
+  assert.equal(tabbed({ scrutin: null, color: GROUP_COLOR, layout: GROUP_COLUMNS }), null)
+  assert.equal(tabbed({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: GROUP_COLUMNS }), null)
   assert.equal(tabsOf([], DEFAULT_VIEW), null)
 })
 

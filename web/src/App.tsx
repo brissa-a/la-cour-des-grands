@@ -341,8 +341,8 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     [drawn, panelValues, vote, seats],
   )
   const rows = useMemo(
-    () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount }),
-    [features, panelRead, chosen, voteCount],
+    () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount, screen }),
+    [features, panelRead, chosen, voteCount, screen],
   )
   const voteDate = readVote !== null && readVote.vote.id === remembered ? readVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
