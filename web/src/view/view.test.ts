@@ -10,7 +10,8 @@ import { defaultColoring, HEMICYCLE, mainOf, parseView, viewParams, viewWithScru
 const GROUP: CategoryFeature = { kind: "category", key: "deputies/init.csv:group", file: "deputies/init.csv", column: "group", title: "Groupe politique", values: "g" }
 const CIVILITY: CategoryFeature = { kind: "category", key: "deputies/init.csv:civility", file: "deputies/init.csv", column: "civility", title: "Civilité", values: "c" }
 const AGE: NumberFeature = { kind: "number", key: "deputies/init.csv:age", file: "deputies/init.csv", column: "age", title: "Âge" }
-const FEATURES = [CIVILITY, AGE, GROUP]
+const REGION: CategoryFeature = { kind: "category", key: "deputies/init.csv:region", file: "deputies/init.csv", column: "region", title: "Région", values: "r" }
+const FEATURES = [CIVILITY, AGE, GROUP, REGION]
 const SCRUTIN = voteId("VTANR5L17V8427")
 assert.ok(SCRUTIN)
 
@@ -29,8 +30,8 @@ export const impossible: readonly View[] = [
   { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "hemicycle", picks: { main: AGE } } },
   // @ts-expect-error columns of seats
   { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "columns", picks: { main: SEAT } } },
-  // @ts-expect-error half-rings of a feature, which has no turnout to split
-  { scrutin: SCRUTIN, color: VOTE_COLOR, layout: { form: "halfRings", picks: { main: CIVILITY } } },
+  // @ts-expect-error half-rings of seats, which make no parts to split the arc into
+  { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "halfRings", picks: { main: SEAT } } },
 ]
 
 const BY_GROUP = defaultColoring(FEATURES, GROUP.key) ?? assert.fail("the group colouring")
@@ -53,7 +54,18 @@ test("a link reads its colour and layout features, falls back to the default col
   })
   assert.deepEqual(parse("?color=bogus&chart=bogus&layout=bogus").view, parse("").view)
   assert.deepEqual(parse("?color=vote&chart=vote").view, parse("").view)
-  assert.deepEqual(parse("?chart=deputies/init.csv:civility&layout=halfRings").view, parse("?chart=deputies/init.csv:civility").view)
+  assert.deepEqual(parse("?chart=deputies/init.csv:region&layout=halfRings").view, parse("?chart=deputies/init.csv:region").view)
+})
+
+test("a feature drawn in half-rings keeps its link, and the regions, refused there, fall back to their columns", () => {
+  for (const feature of [CIVILITY, AGE, GROUP]) {
+    const link = `chart=${encodeURIComponent(feature.key)}&layout=halfRings`
+    const { view } = parse(`?${link}`)
+    assert.deepEqual(view.layout, { form: "halfRings", picks: { main: feature } }, feature.key)
+    assert.equal(written(view), link)
+  }
+  assert.deepEqual(parse("?chart=deputies/init.csv:region&layout=halfRings").view.layout, { form: "columns", picks: { main: REGION } })
+  assert.equal(written(parse("?chart=deputies/init.csv:region&layout=halfRings").view), "chart=deputies%2Finit.csv%3Aregion")
 })
 
 test("a scrutin in a link colours by the vote unless only the layout shows it, and an explicit vote colour wins", () => {

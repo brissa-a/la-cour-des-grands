@@ -25,6 +25,9 @@ const PART_NOUNS: Partial<Record<FeatureKey, string>> = {
   "deputies/init.csv:region": "régions",
 }
 
+// Their sectors are too many and too thin for their labels to fit around a half circle.
+export const TOO_MANY_FOR_HALF_RINGS: ReadonlySet<FeatureKey> = new Set<FeatureKey>(["deputies/init.csv:region"])
+
 export function partNoun(key: FeatureKey): string {
   return PART_NOUNS[key] ?? "valeurs"
 }

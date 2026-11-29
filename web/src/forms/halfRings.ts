@@ -1,5 +1,5 @@
 import type { DeputyId } from "../data/deputyId.ts"
-import type { Part, Point, Turnout } from "../sources/shapes.ts"
+import type { Part, Parts, Point, Turnout } from "../sources/shapes.ts"
 import { defineForm, DOT_RADIUS, HUB_PX, type Anchor, type Hub, type Lay, type Mark, type Order, type Scene, type Screen, type Target } from "./form.ts"
 import { textEm } from "./text.ts"
 
@@ -57,8 +57,11 @@ type Font = { readonly count: number; readonly text: number; readonly gap: numbe
 
 type Label = { readonly head: Head; readonly anchor: Anchor; readonly width: number; x: number; y: number; readonly ideal: Point }
 
-export function placeHalfRings({ main }: { readonly main: Turnout }, { frame, order }: Target): Scene {
-  const sectors = [...main.present.map(part => sectorOf(part, false, order)), ...(main.absent ? [sectorOf(main.absent, true, order)] : [])]
+export function placeHalfRings({ main }: { readonly main: Turnout | Parts }, { frame, order }: Target): Scene {
+  const voted = "present" in main
+  const sectors = voted
+    ? [...main.present.map(part => sectorOf(part, false, order)), ...(main.absent ? [sectorOf(main.absent, true, order)] : [])]
+    : main.parts.map(part => sectorOf(part, false, order))
   const grid = gridOf(sectors.map(({ members, apart }) => ({ count: members.length, apart })))
   const outer = grid.inner + grid.rings - 1
   const heads = sectors.flatMap(({ part }, i): Head[] => {
@@ -133,10 +136,13 @@ export function placeHalfRings({ main }: { readonly main: Turnout }, { frame, or
   })
 
   const hole = (grid.inner - HUB_INSET_PITCHES) * pitch
-  const hub: Hub = {
-    box: { left: cx - hole * Math.cos(HUB_ANGLE), top: cy - hole * Math.sin(HUB_ANGLE), right: cx + hole * Math.cos(HUB_ANGLE), bottom: cy },
-    size: HUB_PX[screen] * px,
-  }
+  // Only a vote has an outcome to hold at the heart of the arc.
+  const hub: Hub | null = voted
+    ? {
+        box: { left: cx - hole * Math.cos(HUB_ANGLE), top: cy - hole * Math.sin(HUB_ANGLE), right: cx + hole * Math.cos(HUB_ANGLE), bottom: cy },
+        size: HUB_PX[screen] * px,
+      }
+    : null
 
   return {
     card: "beside",
@@ -161,7 +167,7 @@ export const halfRings = defineForm({
     { kind: "stroke", d: "M10.16 11.23A7.6 7.6 0 0 1 17.74 13.61", width: 4.4, opacity: 1 },
     { kind: "stroke", d: "M18.45 14.57A7.6 7.6 0 0 1 19.6 18.6", width: 4.4, opacity: 1 },
   ],
-  slots: { main: ["turnout"] },
+  slots: { main: ["turnout", "nominal", "ordinal"] },
   ordered: true,
   place: placeHalfRings,
 })

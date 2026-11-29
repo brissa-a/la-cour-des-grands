@@ -378,6 +378,21 @@ test("the part set apart is drawn hollow and the parts that voted filled, so eve
   assert.deepEqual(place(turnoutOf(VOTE, null), DESKTOP).hollow, new Set())
 })
 
+test("a feature's parts are laid out as a vote's present parts, none set apart, and leave the hole empty, since only a vote has an outcome to hold", () => {
+  const groups = { RN: 123, EPR: 91, LFI: 71, SOC: 66 }
+  const asVote = place(turnoutOf(groups, null), DESKTOP)
+  const present = turnoutOf(groups, null).present
+  const parts = { title: "Groupe", parts: present, keyOf: () => "" }
+  const asFeature = placeHalfRings({ main: parts }, { frame: DESKTOP, order: byId })
+  const positions = (scene: Scene) => [...scene.dots.values()].map(({ x, y }) => [x, y])
+  assert.deepEqual(positions(asFeature), positions(asVote))
+  assert.deepEqual(labelsOf(asFeature).map(label => [label.count, label.text]), [[123, "RN"], [91, "EPR"], [71, "LFI"], [66, "SOC"]])
+  for (const part of present) for (const id of part.members) assert.deepEqual(asFeature.where(id), { kind: "part", part, within: "le secteur" })
+  assert.deepEqual(asFeature.hollow, new Set())
+  assert.equal(asFeature.hub, null)
+  assert.ok(asVote.hub)
+})
+
 test("each deputy's place is their sector's part", () => {
   const turnout = turnoutOf({ Pour: 2, Contre: 1 }, 1)
   const scene = place(turnout, DESKTOP)

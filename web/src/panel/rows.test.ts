@@ -45,11 +45,11 @@ test("rows follow the panel's order, then the other features in catalog order, t
   assert.deepEqual(
     rows.map(row => [row.name, row.color.map(offer => offer.label), row.layout.map(offer => offer.label)]),
     [
-      ["Groupe politique", ["Palette"], ["Colonnes"]],
-      ["Âge", ["Dégradé"], ["Colonnes"]],
-      ["Civilité", ["Palette"], ["Colonnes"]],
+      ["Groupe politique", ["Palette"], ["Colonnes", "Demi-anneaux"]],
+      ["Âge", ["Dégradé"], ["Colonnes", "Demi-anneaux"]],
+      ["Civilité", ["Palette"], ["Colonnes", "Demi-anneaux"]],
       ["Région", ["Palette"], ["Colonnes"]],
-      ["Autre", ["Palette"], ["Colonnes"]],
+      ["Autre", ["Palette"], ["Colonnes", "Demi-anneaux"]],
       ["Siège", [], ["Hémicycle"]],
       ["Vote sur un scrutin", ["Palette"], ["Colonnes", "Demi-anneaux"]],
     ],

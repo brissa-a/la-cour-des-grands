@@ -10,7 +10,7 @@ import { readSeats } from "../sources/read.ts"
 import { seatsOf } from "../sources/seats.ts"
 import { MISSING, OFFERS, SEAT, VOTE, type Categories, type Numbers, type Parts, type Reading, type Seats, type Shape } from "../sources/shapes.ts"
 import { defineForm, type Frame, type Order, type Scene, type Target } from "./form.ts"
-import { arrange, arrangedPlaces, FORMS, LAYOUTS, layOut, layoutsOf, samePlaces, type ExtraSources, type FormName } from "./registry.ts"
+import { arrange, arrangedPlaces, defaultLayout, FORMS, LAYOUTS, layOut, layoutsOf, refusalOf, samePlaces, type ExtraSources, type FormName } from "./registry.ts"
 
 const FRAMES: Readonly<Record<string, Frame>> = {
   wide: { area: { left: -1.18, top: -0.887, right: 1.18, bottom: -0.04 }, bleed: 0, px: 1 / 600, screen: "desktop" },
@@ -114,7 +114,7 @@ function cases(): Case[] {
   return SAMPLES.flatMap(({ name, reading, deputies }) =>
     NAMES.flatMap(form => {
       const { extra, readings } = extrasFor(form, deputies)
-      const choice = LAYOUTS[form](reading.source, extra)
+      const choice = layoutsOf(reading.source, extra).find(layout => layout.form === form)
       if (!choice) return []
       const arrangement = arrange(choice, source => [reading, ...readings].find(r => r.source === source) ?? null, order)
       assert.ok(arrangement, `${form} over ${name}`)
@@ -136,8 +136,16 @@ test("each source is offered, in registry order, every form whose main slot take
       const shapes: readonly Shape[] = FORMS[form].slots.main
       return shapes.some(shape => offered.includes(shape))
     })
-    assert.deepEqual(NAMES.filter(form => LAYOUTS[form](source, extrasFor(form, []).extra)), accepting, source.kind)
+    assert.deepEqual(NAMES.filter(form => layoutsOf(source, extrasFor(form, []).extra).some(choice => choice.form === form)), accepting, source.kind)
   }
+})
+
+test("the regions are refused the half circle, which says there are too many, and keep their columns; a form that cannot take a source refuses nothing", () => {
+  const REGION: CategoryFeature = { ...GROUP, key: "deputies/init.csv:region", title: "Région" }
+  assert.deepEqual(layoutsOf(REGION).map(choice => choice.form), ["columns"])
+  assert.deepEqual(defaultLayout(REGION), { form: "columns", picks: { main: REGION } })
+  assert.equal(refusalOf("halfRings", REGION), "trop de régions pour un demi-cercle")
+  assert.deepEqual([refusalOf("halfRings", GROUP), refusalOf("halfRings", SEAT), refusalOf("columns", REGION), refusalOf("hemicycle", REGION)], [null, null, null, null])
 })
 
 test("every registered form places each deputy of its input exactly once, and only them", () => {
@@ -157,11 +165,12 @@ test("no two dots of a registered form overlap", () => {
   }
 })
 
-test("every registered form keeps every dot inside the free area of its frame, radius included", () => {
+test("every registered form keeps every dot inside the free area of its frame, radius included, give or take rounding", () => {
   for (const { label, form, frame, scene } of cases()) {
     const { area } = frame
+    const r = scene.radius * (1 - 1e-9)
     for (const { x, y } of scene.dots.values())
-      assert.ok(x - scene.radius >= area.left && x + scene.radius <= area.right && y - scene.radius >= area.top && y + scene.radius <= area.bottom, `${label} (${form}): ${x}, ${y}`)
+      assert.ok(x - r >= area.left && x + r <= area.right && y - r >= area.top && y + r <= area.bottom, `${label} (${form}): ${x}, ${y}`)
   }
 })
 

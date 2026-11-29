@@ -1,5 +1,5 @@
 import type { FeatureKey } from "../data/features.ts"
-import type { FormName, LayoutChoice } from "../forms/registry.ts"
+import { refusalOf, type FormName, type LayoutChoice } from "../forms/registry.ts"
 import type { ColorChoice } from "../paint/registry.ts"
 import { longDate } from "../profile/format.ts"
 import type { SeatSource, Source } from "../sources/shapes.ts"
@@ -54,7 +54,7 @@ export function phraseOf({ view, rows, pending, vote }: PhraseInputs): Phrase {
   const rankOptions = choosable.map(({ row, source }): PhraseOption => {
     const label = words(source).rank
     const offer = row.layout.find(o => o.choice.form === layout.form)
-    if (offer === undefined) return { kind: "off", label, why: `impossible ${LAYOUT_WORDS[layout.form]}` }
+    if (offer === undefined) return { kind: "off", label, why: refusalOf(layout.form, source) ?? `impossible ${LAYOUT_WORDS[layout.form]}` }
     return { kind: "offer", label, why: waitingWhy(offer, CHOOSE_VOTE), checked: row.key === rowKey(ranking), offer }
   })
 

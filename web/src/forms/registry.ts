@@ -1,5 +1,6 @@
 import type { ColorableFeature } from "../data/features.ts"
 import type { Data, KindsFor, Reading, Shape, Source, SourceKind, SourceOf } from "../sources/shapes.ts"
+import { partNoun, TOO_MANY_FOR_HALF_RINGS } from "../sources/views.ts"
 import { columns } from "./columns.ts"
 import type { Frame, FormSpec, Inputs, Order, Scene, ShapeIn, Shapes } from "./form.ts"
 import { halfRings } from "./halfRings.ts"
@@ -27,7 +28,9 @@ export type LayoutChoice = {
 
 export type ExtraSources = Readonly<Partial<Record<string, ColorableFeature>>>
 
-type Chooser<F extends FormName> = (main: Source, extra: ExtraSources) => Extract<LayoutChoice, { readonly form: F }> | null
+export type Refusal = { readonly refused: string }
+
+type Chooser<F extends FormName> = (main: Source, extra: ExtraSources) => Extract<LayoutChoice, { readonly form: F }> | Refusal | null
 
 export const LAYOUTS: { readonly [F in FormName]: Chooser<F> } = {
   hemicycle: main => (main.kind === "seat" ? { form: "hemicycle", picks: { main } } : null),
@@ -43,7 +46,18 @@ export const LAYOUTS: { readonly [F in FormName]: Chooser<F> } = {
         return null
     }
   },
-  halfRings: main => (main.kind === "vote" ? { form: "halfRings", picks: { main } } : null),
+  halfRings: main => {
+    switch (main.kind) {
+      case "category":
+        return TOO_MANY_FOR_HALF_RINGS.has(main.key) ? { refused: `trop de ${partNoun(main.key)} pour un demi-cercle` } : { form: "halfRings", picks: { main } }
+      case "number":
+        return { form: "halfRings", picks: { main } }
+      case "seat":
+        return null
+      case "vote":
+        return { form: "halfRings", picks: { main } }
+    }
+  },
 }
 
 type FormsFor<K extends SourceKind> = { [F in FormName]: K extends MainKinds<F> ? F : never }[FormName]
@@ -55,11 +69,20 @@ export const EXTRA_SLOTS: readonly string[] = [
 ]
 
 export function layoutsOf(main: Source, extra: ExtraSources = {}): LayoutChoice[] {
-  return Object.values(LAYOUTS).flatMap(choose => choose(main, extra) ?? [])
+  return Object.values(LAYOUTS).flatMap(choose => chosen(choose(main, extra)) ?? [])
 }
 
 export function defaultLayout(main: Source, extra: ExtraSources = {}): LayoutChoice | null {
-  return LAYOUTS[DEFAULT_LAYOUT[main.kind]](main, extra)
+  return chosen(LAYOUTS[DEFAULT_LAYOUT[main.kind]](main, extra))
+}
+
+export function refusalOf(form: FormName, main: Source): string | null {
+  const choice = LAYOUTS[form](main, {})
+  return choice !== null && "refused" in choice ? choice.refused : null
+}
+
+function chosen(choice: LayoutChoice | Refusal | null): LayoutChoice | null {
+  return choice === null || "refused" in choice ? null : choice
 }
 
 export function isDefaultLayout(choice: LayoutChoice): boolean {

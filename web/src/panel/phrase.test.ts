@@ -1,16 +1,20 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { CategoryFeature } from "../data/features.ts"
+import type { CategoryFeature, ColorableFeature } from "../data/features.ts"
 import { PANEL_ORDER } from "../sources/views.ts"
 import { VOTE_COLOR, type View } from "../view/view.ts"
-import { AGE, AGE_COLOR, CIVILITY, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
+import { AGE, AGE_COLOR, CIVILITY, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
 import { phraseOf, type FixedWord, type MenuWord, type Phrase, type PhraseOption, type PhraseVote } from "./phrase.ts"
 import { panelRows, type Row } from "./rows.ts"
 import type { Intent } from "./viewState.ts"
 
 const REGION: CategoryFeature = { ...CIVILITY, key: "deputies/init.csv:region", title: "Région" }
 
-const ROWS = panelRows({ features: [...FEATURES, REGION], order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null })
+const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null })
+
+const ROWS = rowsOf([...FEATURES, REGION])
+
+const REGION_ONLY = rowsOf([REGION])
 
 const LOADED: PhraseVote = { date: "2026-07-20" }
 
@@ -63,21 +67,31 @@ test("the layout menu offers each form from the source the view ranks by, else f
   assert.deepEqual(listed(atRest.layout), [
     ["dans l'hémicycle", true, null],
     ["en colonnes", false, null],
-    ["en demi-cercle", false, "selon un vote, à choisir dans la liste des votes"],
+    ["en demi-cercle", false, null],
   ])
   assert.deepEqual(offered(atRest.layout, "en colonnes"), { form: "columns", picks: { main: AGE } })
-  assert.deepEqual(offered(atRest.layout, "en demi-cercle"), VOTE_RINGS)
+  assert.deepEqual(offered(atRest.layout, "en demi-cercle"), { form: "halfRings", picks: { main: AGE } })
   const ranked = phrase({ scrutin: null, color: GROUP_COLOR, layout: { form: "columns", picks: { main: CIVILITY } } })
   assert.deepEqual(offered(ranked.layout, "en colonnes"), { form: "columns", picks: { main: CIVILITY } })
+  assert.deepEqual(offered(ranked.layout, "en demi-cercle"), { form: "halfRings", picks: { main: CIVILITY } })
   assert.deepEqual(offered(ranked.layout, "dans l'hémicycle"), HEMICYCLE)
   assert.deepEqual(listed(ranked.layout).map(([, checked]) => checked), [false, true, false])
   const voted = phrase({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE }, LOADED)
   assert.deepEqual(offered(voted.layout, "en colonnes"), VOTE_COLUMNS)
-  assert.equal(listed(voted.layout)[2]?.[2], null)
+  assert.deepEqual(offered(voted.layout, "en demi-cercle"), VOTE_RINGS)
+})
+
+test("ranked by the regions, the half circle falls to the colour's source, else to the first that takes it, and waits for a vote when only the vote does", () => {
+  const regions = { form: "columns", picks: { main: REGION } } as const
+  assert.deepEqual(offered(phrase({ scrutin: null, color: AGE_COLOR, layout: regions }).layout, "en demi-cercle"), { form: "halfRings", picks: { main: AGE } })
+  assert.deepEqual(offered(phrase({ scrutin: null, color: { paint: "palette", of: REGION }, layout: regions }).layout, "en demi-cercle"), { form: "halfRings", picks: { main: GROUP } })
+  const alone = phrase({ scrutin: null, color: { paint: "palette", of: REGION }, layout: regions }, null, null, REGION_ONLY)
+  assert.deepEqual(listed(alone.layout).at(-1), ["en demi-cercle", false, "selon un vote, à choisir dans la liste des votes"])
+  assert.deepEqual(offered(alone.layout, "en demi-cercle"), VOTE_RINGS)
 })
 
 test("a form that no source can take is left out of the layout menu", () => {
-  const noVoteRow = ROWS.filter(row => row.kind !== "vote")
+  const noVoteRow = REGION_ONLY.filter(row => row.kind !== "vote")
   assert.deepEqual(listed(phrase(DEFAULT_VIEW, null, null, noVoteRow).layout).map(([label]) => label), ["dans l'hémicycle", "en colonnes"])
 })
 
@@ -94,13 +108,19 @@ test("the rank menu offers every source in the form shown, and greys those the f
   assert.deepEqual(offered(columns.rank, "civilité"), { form: "columns", picks: { main: CIVILITY } })
   const rings = phrase({ scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_RINGS }, LOADED)
   assert.deepEqual(listed(rings.rank), [
-    ["groupe", false, "impossible en demi-cercle"],
-    ["âge", false, "impossible en demi-cercle"],
-    ["civilité", false, "impossible en demi-cercle"],
-    ["région", false, "impossible en demi-cercle"],
+    ["groupe", false, null],
+    ["âge", false, null],
+    ["civilité", false, null],
+    ["région", false, "trop de régions pour un demi-cercle"],
     ["leur vote du 20 juillet 2026", true, null],
   ])
-  assert.deepEqual(rings.rank.kind === "menu" && rings.rank.options.map(option => option.kind), ["off", "off", "off", "off", "offer"])
+  assert.deepEqual(rings.rank.kind === "menu" && rings.rank.options.map(option => option.kind), ["offer", "offer", "offer", "off", "offer"])
+  assert.deepEqual(offered(rings.rank, "âge"), { form: "halfRings", picks: { main: AGE } })
+  const byAge = phrase({ scrutin: null, color: GROUP_COLOR, layout: { form: "halfRings", picks: { main: AGE } } })
+  assert.deepEqual(said(byAge), ["en demi-cercle", "âge", "leur groupe"])
+  assert.deepEqual(listed(byAge.rank).map(([label, checked]) => [label, checked]), [["groupe", false], ["âge", true], ["civilité", false], ["région", false], ["leur vote", false]])
+  const withoutRings = ROWS.map(row => ({ ...row, layout: row.layout.filter(offer => offer.choice.form !== "halfRings" || row.kind === "vote") }))
+  assert.deepEqual(listed(phrase({ scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_RINGS }, LOADED, null, withoutRings).rank)[0], ["groupe", false, "impossible en demi-cercle"])
 })
 
 test("a vote waited for shows as the word asked, in the channel that waits, with the form it waits in", () => {
