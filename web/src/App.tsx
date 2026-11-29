@@ -15,11 +15,14 @@ import type { Order, Screen } from "./forms/form.ts"
 import { arrange, FORMS, picksOf } from "./forms/registry.ts"
 import { Stage } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
+import { SideLegend } from "./layout/SideLegend.tsx"
+import { drawnEmptySeats, sideLegendOf } from "./layout/sideLegend.ts"
+import { useBlockFit } from "./layout/useBlockFit.ts"
 import { VoteHeader } from "./layout/VoteHeader.tsx"
 import { VoteLine } from "./layout/VoteLine.tsx"
 import type { MotionPreference } from "./layout/staging.ts"
 import { useDrawing } from "./layout/useDrawing.ts"
-import { useStageFrame } from "./layout/useStageFrame.ts"
+import { useStageFrame, type FigureArea } from "./layout/useStageFrame.ts"
 import { useStaging } from "./layout/useStaging.ts"
 import { useMediaQuery } from "./layout/useMediaQuery.ts"
 import type { Paint } from "./paint/paint.ts"
@@ -48,8 +51,8 @@ import { Search } from "./search/Search.tsx"
 import { Footer } from "./Footer.tsx"
 import { voteParts } from "./sources/parts.ts"
 import { readingOf } from "./sources/read.ts"
-import type { Source } from "./sources/shapes.ts"
 import { seatsOf } from "./sources/seats.ts"
+import { sourceKey, type Source } from "./sources/shapes.ts"
 import { featuresOf, useFeatureValues } from "./sources/useFeatureValues.ts"
 import type { FeatureCache } from "./sources/values.ts"
 import { DEFAULT_COLOR_FEATURE, PANEL_ORDER, partNoun } from "./sources/views.ts"
@@ -66,6 +69,7 @@ import { VOTES_FILE, type Vote } from "./votes/votes.ts"
 const NO_IDS: ReadonlySet<DeputyId> = new Set()
 const NO_FEATURES: readonly ColorableFeature[] = []
 const NO_PHOTOS: readonly string[] = []
+const UNPLACED = { visibility: "hidden" } as const
 const PANEL_HISTORY_STATE = { panel: true }
 const PHONE = "(max-width: 759px)"
 // Below this width the side panel and the deputy sheet together would leave the drawing under 480 px.
@@ -140,7 +144,16 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const [viewSheet, onViewSheet] = useSheet()
   const svgRef = useRef<SVGSVGElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
-  const framing = useStageFrame(svgRef, screen, stageClearance(chrome))
+  const phraseRef = useRef<HTMLDivElement>(null)
+  const legendRef = useRef<HTMLDivElement>(null)
+  const boxed = chrome.kind === "full" && !narrow
+  const { box } = assembly.background
+  const block = useBlockFit(boxed, box.width / box.height, { svg: svgRef, phrase: phraseRef, legend: legendRef })
+  const figureArea = useMemo<FigureArea>(
+    () => (boxed ? { kind: "boxed", box: block?.figure ?? null } : { kind: "free", clearance: stageClearance(chrome) }),
+    [boxed, block, chrome],
+  )
+  const framing = useStageFrame(svgRef, screen, figureArea)
   const frame = framing.kind === "fitted" ? framing.frame : null
 
   const order = useMemo(() => (settled && chosenColored ? rankThenName(chosenColored.paint, sitting) : null), [settled, chosenColored, sitting])
@@ -346,6 +359,12 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   )
   const voteDate = readVote !== null && readVote.vote.id === remembered ? readVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
+  const voteKind = colored?.reading.source.kind === "vote" ? (vote?.vote.kind ?? null) : null
+  const sideLegend = useMemo(
+    () =>
+      colored && sideLegendOf({ legend: colored.paint.legend, vote: voteKind, hollow: staged.scene.hollow, emptySeats: drawnEmptySeats(staged.scene.marks) }),
+    [colored, voteKind, staged.scene],
+  )
 
   if (colored === null) return null
 
@@ -495,14 +514,32 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       <main className="stage" inert={searchingVote}>
         {stage}
         {!phone && (
-          <div className="stage-top" data-overlay="" data-obstacle="">
-            <PhraseBar phrase={phrase} onPick={pickInPhrase} />
-          </div>
+          <>
+            <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width } : UNPLACED}>
+              <div ref={phraseRef}>
+                <PhraseBar phrase={phrase} onPick={pickInPhrase} />
+              </div>
+            </div>
+            <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top } : UNPLACED}>
+              <div ref={legendRef}>
+                {sideLegend && (
+                  <SideLegend
+                    key={`${sourceKey(colored.reading.source)} ${vote?.vote.id ?? ""}`}
+                    legend={sideLegend}
+                    colorOf={colored.paint.colorOf}
+                    store={preview}
+                    selected={ringed}
+                    onLight={setHovered}
+                  />
+                )}
+              </div>
+            </div>
+          </>
         )}
         <div className="stage-bottom" data-overlay="">
           {hint && selected === null && !phone && <RestHint store={preview} touch={touchOnly} />}
           {(phone || folded) && voteHeader(false)}
-          {legend}
+          {phone && legend}
         </div>
       </main>
       {phone ? (

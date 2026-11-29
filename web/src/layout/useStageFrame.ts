@@ -1,13 +1,17 @@
 import { useCallback, useLayoutEffect, useState, type RefObject } from "react"
 import type { Frame, Framing, Screen } from "../forms/form.ts"
+import type { Rect } from "../preview/placement.ts"
 import { bleedBelow, freeArea, type Clearance } from "./freeArea.ts"
+
+// `boxed`: the figure is drawn in a box of the stage laid out beside its legend, unknown until that block is fitted.
+export type FigureArea = { readonly kind: "free"; readonly clearance: Clearance } | { readonly kind: "boxed"; readonly box: Rect | null }
 
 const UNMEASURED: Framing = { kind: "unmeasured" }
 const CRAMPED: Framing = { kind: "cramped" }
 
 // Measured after every render too, before paint, so an overlay that changes with the data (the vote header) refits the
 // scene in the same frame as the data, instead of a frame later when the resize observer reports it.
-export function useStageFrame(svgRef: RefObject<SVGSVGElement | null>, screen: Screen, clearance: Clearance): Framing {
+export function useStageFrame(svgRef: RefObject<SVGSVGElement | null>, screen: Screen, figure: FigureArea): Framing {
   const [framing, setFraming] = useState(UNMEASURED)
   const [svg, setSvg] = useState<SVGSVGElement | null>(null)
 
@@ -15,10 +19,9 @@ export function useStageFrame(svgRef: RefObject<SVGSVGElement | null>, screen: S
     const current = svgRef.current
     setSvg(current)
     if (!current) return
-    const frame = measureFrame(current, overlays(), covers(), screen, clearance)
-    const next: Framing = frame ? { kind: "fitted", frame } : CRAMPED
+    const next = framingOf(current, screen, figure)
     setFraming(previous => (sameFraming(previous, next) ? previous : next))
-  }, [svgRef, screen, clearance])
+  }, [svgRef, screen, figure])
 
   useLayoutEffect(measure)
 
@@ -40,10 +43,21 @@ function covers(): Element[] {
   return [...document.querySelectorAll("[data-cover]")]
 }
 
-function measureFrame(svg: SVGSVGElement, overlays: readonly Element[], covers: readonly Element[], screen: Screen, clearance: Clearance): Frame | null {
-  const area = freeArea(svg.getBoundingClientRect(), overlays.map(o => o.getBoundingClientRect()), clearance)
+function framingOf(svg: SVGSVGElement, screen: Screen, figure: FigureArea): Framing {
+  const stage = svg.getBoundingClientRect()
+  const area = figure.kind === "free" ? freeArea(stage, overlays().map(o => o.getBoundingClientRect()), figure.clearance) : figure.box && onScreen(figure.box, stage)
+  if (figure.kind === "boxed" && area === null) return UNMEASURED
+  const frame = area && measureFrame(svg, area, covers(), screen)
+  return frame ? { kind: "fitted", frame } : CRAMPED
+}
+
+function onScreen(box: Rect, stage: Rect): Rect {
+  return { left: stage.left + box.left, top: stage.top + box.top, right: stage.left + box.right, bottom: stage.top + box.bottom }
+}
+
+function measureFrame(svg: SVGSVGElement, area: Rect, covers: readonly Element[], screen: Screen): Frame | null {
   const toScreen = svg.getScreenCTM()
-  if (!area || !toScreen || toScreen.a <= 0) return null
+  if (!toScreen || toScreen.a <= 0) return null
   const toSvg = toScreen.inverse()
   const topLeft = new DOMPoint(area.left, area.top).matrixTransform(toSvg)
   const bottomRight = new DOMPoint(area.right, area.bottom).matrixTransform(toSvg)
