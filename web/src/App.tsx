@@ -13,6 +13,8 @@ import { EmbedButton } from "./embed/EmbedButton.tsx"
 import { embedCode, embedTitle } from "./embed/snippet.ts"
 import type { Order, Screen } from "./forms/form.ts"
 import { arrange, FORMS, picksOf } from "./forms/registry.ts"
+import { FigureControls } from "./layout/FigureControls.tsx"
+import type { ZoomControl, ZoomInput } from "./layout/PanZoomSvg.tsx"
 import { Stage } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
 import { SideLegend } from "./layout/SideLegend.tsx"
@@ -26,6 +28,7 @@ import type { FigureArea } from "./layout/freeArea.ts"
 import { useStageFrame } from "./layout/useStageFrame.ts"
 import { useStaging } from "./layout/useStaging.ts"
 import { useMediaQuery } from "./layout/useMediaQuery.ts"
+import { keyZoom } from "./layout/zoom.ts"
 import type { Paint } from "./paint/paint.ts"
 import { colorWith, type Colored } from "./paint/registry.ts"
 import { ConfigButton, ConfigPanel } from "./config/ConfigPanel.tsx"
@@ -44,7 +47,8 @@ import { hasOpenedPanel, rememberPanelOpened } from "./preview/firstUse.ts"
 import { colorLine, layoutLine, layoutPlace } from "./preview/lines.ts"
 import { step, type Direction } from "./preview/neighbours.ts"
 import { PreviewCard } from "./preview/PreviewCard.tsx"
-import { cardShown, createPreviewStore, usePreview, type Hit, type PreviewStore } from "./preview/previewStore.ts"
+import type { Point } from "./preview/placement.ts"
+import { cardShown, createPreviewStore, type Hit } from "./preview/previewStore.ts"
 import { DeputyPanel } from "./profile/DeputyPanel.tsx"
 import { longDate } from "./profile/format.ts"
 import { shownSeat } from "./profile/seat.ts"
@@ -148,9 +152,13 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const searchInput = useRef<HTMLInputElement>(null)
   const phraseRef = useRef<HTMLDivElement>(null)
   const legendRef = useRef<HTMLDivElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
+  const zoomControl = useRef<ZoomControl>(null)
+  const [zoomedIn, setZoomedIn] = useState(false)
+  const zoom = useMemo<ZoomInput>(() => ({ screen, control: zoomControl, onZoomed: setZoomedIn }), [screen])
   const boxed = chrome.kind === "full" && !narrow
   const { box } = assembly.background
-  const block = useBlockFit(boxed, box.width / box.height, { svg: svgRef, phrase: phraseRef, legend: legendRef })
+  const block = useBlockFit(boxed, box.width / box.height, { svg: svgRef, phrase: phraseRef, legend: legendRef, controls: controlsRef })
   const figureArea = useMemo<FigureArea>(
     () => (boxed ? { kind: "boxed", box: block?.figure ?? null } : { kind: "free", clearance: stageClearance(chrome) }),
     [boxed, block, chrome],
@@ -287,6 +295,27 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     return () => removeEventListener("popstate", onPopState)
   }, [chrome, assembly, view, showPhotos])
 
+  const figureCenter = (): Point => {
+    const stage = svgRef.current?.getBoundingClientRect()
+    if (!stage) return { x: 0, y: 0 }
+    const figure = block?.figure ?? { left: 0, top: 0, right: stage.width, bottom: stage.height }
+    return { x: stage.left + (figure.left + figure.right) / 2, y: stage.top + (figure.top + figure.bottom) / 2 }
+  }
+
+  const zoomBy = (logFactor: number) => zoomControl.current?.by(logFactor, figureCenter())
+
+  useEffect(() => {
+    if (!boxed) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      const step = keyZoom(e, e.target instanceof HTMLElement ? e.target : null)
+      if (step === null) return
+      e.preventDefault()
+      zoomBy(step)
+    }
+    addEventListener("keydown", onKeyDown)
+    return () => removeEventListener("keydown", onKeyDown)
+  })
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return
@@ -395,12 +424,18 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
         onHover={hoverPosition}
       />
     )
+  const viewEmbedCode = () => embedCode(location.href, urlParams(view, showPhotos), embedTitle(view, chosen))
   const photosAndConfig = (
     <div className="control-row">
       <label className="control">
         <input type="checkbox" checked={showPhotos} onChange={togglePhotos} /> Afficher les photos
       </label>
-      <EmbedButton code={() => embedCode(location.href, urlParams(view, showPhotos), embedTitle(view, chosen))} />
+      <EmbedButton code={viewEmbedCode} place="sheet" />
+      <ConfigButton open={configOpen} onToggle={toggleConfig} />
+    </div>
+  )
+  const config = (
+    <div className="control-row config-row">
       <ConfigButton open={configOpen} onToggle={toggleConfig} />
     </div>
   )
@@ -432,6 +467,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       store={preview}
       selected={ringed}
       input={stageInput(chrome)}
+      zoom={zoom}
       motion={motion}
       caption={outcome}
       onTap={onTap}
@@ -505,7 +541,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           search={search}
           searchInput={searchInput}
           voteDetails={!folded && voteHeader(true)}
-          bottom={photosAndConfig}
+          bottom={config}
           finder={finder}
           voteCount={voteCount}
           voteEditing={voteEditing}
@@ -520,6 +556,16 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
         {stage}
         {!phone && (
           <>
+            <FigureControls
+              controlsRef={controlsRef}
+              help={hint && selected === null ? (touchOnly ? "touch" : "mouse") : null}
+              zoomedIn={zoomedIn}
+              photos={showPhotos}
+              embedCode={viewEmbedCode}
+              onPhotos={togglePhotos}
+              onZoom={zoomBy}
+              onWhole={() => zoomControl.current?.whole(figureCenter())}
+            />
             <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width, scale: `${block.scale}` } : UNPLACED}>
               <div ref={phraseRef}>
                 <PhraseBar phrase={phrase} onPick={pickInPhrase} />
@@ -542,7 +588,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           </>
         )}
         <div className="stage-bottom" data-overlay="">
-          {hint && selected === null && !phone && <RestHint store={preview} touch={touchOnly} />}
           {(phone || folded) && voteHeader(false)}
           {phone && legend}
         </div>
@@ -591,18 +636,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       {phone && search}
       <Footer />
     </div>
-  )
-}
-
-function RestHint({ store, touch }: { store: PreviewStore; touch: boolean }) {
-  const { target, card } = usePreview(store)
-  const resting = target === null && !card?.visible
-  return (
-    <p className={resting ? "stage-hint" : "stage-hint masked"} data-obstacle={resting ? "" : undefined}>
-      {touch
-        ? "Touchez un point pour voir qui siège là · touchez à nouveau pour ouvrir sa fiche"
-        : "Survolez un point pour voir qui siège là · cliquez pour ouvrir sa fiche"}
-    </p>
   )
 }
 

@@ -10,6 +10,10 @@ const SMALLEST_FIGURE = 200
 const TEXT_SCALES = [1, 0.95, 0.9, 0.85]
 const KEEP_TEXTS = 0.75
 const SMALLEST_SCALE = 0.25
+// Also from the mockup: how far the block keeps from what stays on the screen, and the shares of its slack it tries, from centred to either end.
+const PAD = 8
+const SLIDES = [0.5, 0.375, 0.625, 0.25, 0.75, 0.125, 0.875, 0, 1]
+const CENTRED = { x: 0.5, y: 0.5 }
 
 const MARGIN: Clearance = { x: 16, y: 16 }
 
@@ -30,23 +34,40 @@ export type Block = {
   readonly legend: { readonly left: number; readonly top: number }
 }
 
-export function blockOnStage(stage: Rect, overlays: readonly Rect[], measures: Measures): Block | null {
+// `fixed`: what stays on the screen over the stage, like the figure's controls, in the same coordinates as the stage.
+export function blockOnStage(stage: Rect, overlays: readonly Rect[], measures: Measures, fixed: readonly Rect[]): Block | null {
   const area = freeArea(stage, overlays, MARGIN)
-  return area && fitBlock({ area: inStage(area, stage), ...measures })
+  return area && fitBlock({ area: inStage(area, stage), ...measures }, fixed.map(rect => inStage(rect, stage)))
 }
 
 // The phrase, the figure and its legend are one block: the largest figure of the given ratio whose block fits the area, centred in it.
-// When the block does not fit at its texts' size, it shrinks whole, as the mockup does on a small screen.
-export function fitBlock(inputs: BlockInputs): Block {
-  const { area, ratio, phraseHeight, legendHeight } = inputs
+// When the block does not fit at its texts' size, it shrinks whole, as the mockup does on a small screen. A block that would meet
+// an obstacle slides in the area, up or down first, then sideways; when no slide clears it, it is fitted again above the obstacles.
+export function fitBlock(inputs: BlockInputs, obstacles: readonly Rect[]): Block {
+  const { area } = inputs
+  const sized = sizeOf(inputs)
+  const inTheWay = obstacles.filter(obstacle => meets(area, obstacle))
+  const slides = SLIDES.flatMap(x => SLIDES.map(y => placed(sized, area, { x, y })))
+  const clear = slides.find(block => !partsOf(block, inputs).some(part => inTheWay.some(obstacle => meets(part, obstacle))))
+  if (clear) return clear
+  const above = Math.min(...inTheWay.map(obstacle => obstacle.top - PAD))
+  return above > area.top ? fitBlock({ ...inputs, area: { ...area, bottom: above } }, obstacles) : placed(sized, area, CENTRED)
+}
+
+type Sized = { readonly scale: number; readonly figureWidth: number; readonly figureHeight: number; readonly above: number; readonly width: number; readonly height: number }
+
+function sizeOf(inputs: BlockInputs): Sized {
+  const { ratio, phraseHeight, legendHeight } = inputs
   const scale = scaleOf(inputs)
   const figureWidth = Math.floor(figureWidthAt(scale, inputs))
   const figureHeight = Math.floor(figureWidth / ratio)
   const above = Math.round(scale * (phraseHeight + BELOW_PHRASE))
-  const blockWidth = figureWidth + scale * (BESIDE + LEGEND_WIDTH)
-  const blockHeight = above + Math.max(figureHeight, scale * legendHeight)
-  const left = Math.round(area.left + (area.right - area.left - blockWidth) / 2)
-  const top = Math.round(area.top + (area.bottom - area.top - blockHeight) / 2)
+  return { scale, figureWidth, figureHeight, above, width: figureWidth + scale * (BESIDE + LEGEND_WIDTH), height: above + Math.max(figureHeight, scale * legendHeight) }
+}
+
+function placed({ scale, figureWidth, figureHeight, above, width, height }: Sized, area: Rect, slide: { readonly x: number; readonly y: number }): Block {
+  const left = Math.round(area.left + (area.right - area.left - width) * slide.x)
+  const top = Math.round(area.top + (area.bottom - area.top - height) * slide.y)
   const figureTop = top + above
   return {
     scale,
@@ -54,6 +75,18 @@ export function fitBlock(inputs: BlockInputs): Block {
     phrase: { left, top, width: figureWidth / scale },
     legend: { left: left + figureWidth + Math.round(scale * BESIDE), top: figureTop },
   }
+}
+
+function partsOf({ scale, figure, phrase, legend }: Block, { phraseHeight, legendHeight }: BlockInputs): readonly Rect[] {
+  return [
+    { left: phrase.left, top: phrase.top, right: figure.right, bottom: phrase.top + scale * phraseHeight },
+    figure,
+    { left: legend.left, top: legend.top, right: legend.left + scale * LEGEND_WIDTH, bottom: legend.top + scale * legendHeight },
+  ]
+}
+
+function meets(part: Rect, obstacle: Rect): boolean {
+  return part.left < obstacle.right + PAD && obstacle.left - PAD < part.right && part.top < obstacle.bottom + PAD && obstacle.top - PAD < part.bottom
 }
 
 function scaleOf(inputs: BlockInputs): number {

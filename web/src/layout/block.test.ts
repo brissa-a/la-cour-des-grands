@@ -5,7 +5,7 @@ import { blockOnStage, fitBlock, sameBlock, type Block } from "./block.ts"
 const AREA = { left: 16, top: 16, right: 1044, bottom: 816 }
 
 test("in a wide area the figure takes the width left beside the 240 px legend, and the block is centred in height", () => {
-  assert.deepEqual(fitBlock({ area: AREA, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }), {
+  assert.deepEqual(fitBlock({ area: AREA, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }, []), {
     scale: 1,
     figure: { left: 16, top: 204, right: 784, bottom: 716 },
     phrase: { left: 16, top: 116, width: 768 },
@@ -14,7 +14,7 @@ test("in a wide area the figure takes the width left beside the 240 px legend, a
 })
 
 test("in a low area the figure takes the height left under the phrase, and the block is centred in width", () => {
-  assert.deepEqual(fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 500 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }), {
+  assert.deepEqual(fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 500 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }, []), {
     scale: 1,
     figure: { left: 261, top: 88, right: 879, bottom: 500 },
     phrase: { left: 261, top: 0, width: 618 },
@@ -23,14 +23,14 @@ test("in a low area the figure takes the height left under the phrase, and the b
 })
 
 test("a legend taller than the figure centres the block on itself", () => {
-  const tall = fitBlock({ area: AREA, ratio: 3, phraseHeight: 76, legendHeight: 400 })
+  const tall = fitBlock({ area: AREA, ratio: 3, phraseHeight: 76, legendHeight: 400 }, [])
   assert.equal(tall.scale, 1)
   assert.deepEqual(tall.phrase, { left: 16, top: 172, width: 768 })
   assert.deepEqual(tall.legend, { left: 804, top: 260 })
 })
 
 test("a legend exactly as tall as the room under the phrase keeps the texts at their size", () => {
-  assert.deepEqual(fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 418 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }), {
+  assert.deepEqual(fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 418 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }, []), {
     scale: 1,
     figure: { left: 323, top: 88, right: 818, bottom: 418 },
     phrase: { left: 323, top: 0, width: 495 },
@@ -39,7 +39,7 @@ test("a legend exactly as tall as the room under the phrase keeps the texts at t
 })
 
 test("a legend a little taller than the area shrinks the block by the first step of its texts that fits", () => {
-  assert.deepEqual(fitBlock({ area: { left: 16, top: 16, right: 970, bottom: 552 }, ratio: 1.5, phraseHeight: 76, legendHeight: 520 }), {
+  assert.deepEqual(fitBlock({ area: { left: 16, top: 16, right: 970, bottom: 552 }, ratio: 1.5, phraseHeight: 76, legendHeight: 520 }, []), {
     scale: 0.85,
     figure: { left: 37, top: 92, right: 728, bottom: 552 },
     phrase: { left: 37, top: 17, width: 691 / 0.85 },
@@ -48,7 +48,7 @@ test("a legend a little taller than the area shrinks the block by the first step
 })
 
 test("a legend far taller than the area shrinks the whole block, texts included, to the area's height", () => {
-  assert.deepEqual(fitBlock({ area: AREA, ratio: 3, phraseHeight: 76, legendHeight: 2000 }), {
+  assert.deepEqual(fitBlock({ area: AREA, ratio: 3, phraseHeight: 76, legendHeight: 2000 }, []), {
     scale: 800 / 2088,
     figure: { left: 16, top: 50, right: 944, bottom: 359 },
     phrase: { left: 16, top: 16, width: 928 / (800 / 2088) },
@@ -57,37 +57,37 @@ test("a legend far taller than the area shrinks the whole block, texts included,
 })
 
 test("the texts shrink a step rather than leave the figure under three quarters of the width it gets with the smallest texts", () => {
-  const block = fitBlock({ area: { left: 0, top: 0, right: 1000, bottom: 420 }, ratio: 2, phraseHeight: 288, legendHeight: 100 })
+  const block = fitBlock({ area: { left: 0, top: 0, right: 1000, bottom: 420 }, ratio: 2, phraseHeight: 288, legendHeight: 100 }, [])
   assert.equal(block.scale, 0.95)
   assert.deepEqual(block.figure, { left: 242, top: 285, right: 512, bottom: 420 })
   assert.deepEqual(block.legend, { left: 531, top: 285 })
-  assert.equal(fitBlock({ area: { left: 0, top: 0, right: 5000, bottom: 250 }, ratio: 4, phraseHeight: 188, legendHeight: 40 }).scale, 0.95)
+  assert.equal(fitBlock({ area: { left: 0, top: 0, right: 5000, bottom: 250 }, ratio: 4, phraseHeight: 188, legendHeight: 40 }, []).scale, 0.95)
 })
 
 test("a long phrase over a low area shrinks the texts until the figure under it is 200 px wide", () => {
-  const block = fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 300 }, ratio: 1.5, phraseHeight: 238, legendHeight: 100 })
+  const block = fitBlock({ area: { left: 0, top: 0, right: 1400, bottom: 300 }, ratio: 1.5, phraseHeight: 238, legendHeight: 100 }, [])
   assert.equal(block.scale, (300 - 200 / 1.5) / 250)
   assert.equal(block.figure.right - block.figure.left, 200)
 })
 
 test("too narrow for the 240 px legend, the block keeps a figure 200 px wide and shrinks its texts, down to a quarter of their size", () => {
-  const narrow = fitBlock({ area: { left: 0, top: 0, right: 400, bottom: 800 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 })
+  const narrow = fitBlock({ area: { left: 0, top: 0, right: 400, bottom: 800 }, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }, [])
   assert.equal(narrow.scale, 200 / 260)
   assert.deepEqual(narrow.figure, { left: 0, top: 307, right: 200, bottom: 440 })
   assert.deepEqual(narrow.legend, { left: 215, top: 307 })
-  const quarter = fitBlock({ area: { left: 16, top: 16, right: 281, bottom: 816 }, ratio: 1.5, phraseHeight: 228, legendHeight: 330 })
+  const quarter = fitBlock({ area: { left: 16, top: 16, right: 281, bottom: 816 }, ratio: 1.5, phraseHeight: 228, legendHeight: 330 }, [])
   assert.equal(quarter.scale, 0.25)
   assert.deepEqual(quarter.figure, { left: 16, top: 380, right: 216, bottom: 513 })
 })
 
 test("narrower still, the block of the 200 px figure shrinks whole, figure included, to the area's width or height", () => {
-  assert.deepEqual(fitBlock({ area: { left: 16, top: 16, right: 280, bottom: 816 }, ratio: 1.5, phraseHeight: 228, legendHeight: 330 }), {
+  assert.deepEqual(fitBlock({ area: { left: 16, top: 16, right: 280, bottom: 816 }, ratio: 1.5, phraseHeight: 228, legendHeight: 330 }, []), {
     scale: 264 / 460,
     figure: { left: 16, top: 390, right: 130, bottom: 466 },
     phrase: { left: 16, top: 252, width: 114 / (264 / 460) },
     legend: { left: 141, top: 390 },
   })
-  assert.deepEqual(fitBlock({ area: { left: 10, top: 20, right: 310, bottom: 120 }, ratio: 2, phraseHeight: 76, legendHeight: 40 }), {
+  assert.deepEqual(fitBlock({ area: { left: 10, top: 20, right: 310, bottom: 120 }, ratio: 2, phraseHeight: 76, legendHeight: 40 }, []), {
     scale: 100 / 188,
     figure: { left: 38, top: 67, right: 144, bottom: 120 },
     phrase: { left: 38, top: 20, width: 106 / (100 / 188) },
@@ -99,8 +99,95 @@ test("the block is fitted in the stage's own coordinates, clear of the overlays 
   const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
   const bottomBar = { left: 396, top: 900, right: 1424, bottom: 940 }
   const measures = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
-  assert.deepEqual(blockOnStage(stage, [bottomBar], measures), fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 828 }, ...measures }))
-  assert.equal(blockOnStage({ left: 380, top: 56, right: 412, bottom: 956 }, [], measures), null)
+  assert.deepEqual(blockOnStage(stage, [bottomBar], measures, []), fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 828 }, ...measures }, []))
+  assert.equal(blockOnStage({ left: 380, top: 56, right: 412, bottom: 956 }, [], measures, []), null)
+})
+
+const TALL = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
+
+test("the controls are an obstacle in the stage's own coordinates", () => {
+  const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
+  const controls = { left: 1184, top: 700, right: 1424, bottom: 844 }
+  assert.deepEqual(blockOnStage(stage, [], TALL, [controls]), fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 884 }, ...TALL }, [{ left: 804, top: 644, right: 1044, bottom: 788 }]))
+})
+
+test("a block clear of the obstacles stays centred", () => {
+  const clear = { left: 900, top: 760, right: 1040, bottom: 816 }
+  assert.deepEqual(fitBlock({ area: AREA, ...TALL }, [clear]), fitBlock({ area: AREA, ...TALL }, []))
+})
+
+test("a block whose legend would meet the controls under it slides up, at the same size, 8 px clear of them", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  const centred = fitBlock({ area, ...TALL }, [])
+  const controls = { left: 860, top: 500, right: 1080, bottom: 640 }
+  assert.deepEqual(centred.legend, { left: 860, top: 164 })
+  assert.deepEqual(fitBlock({ area, ...TALL }, [controls]), {
+    scale: 1,
+    figure: { left: 0, top: 145, right: 840, bottom: 705 },
+    phrase: { left: 0, top: 57, width: 840 },
+    legend: { left: 860, top: 145 },
+  })
+})
+
+test("a block slides sideways when sliding up or down cannot clear an obstacle as tall as the area", () => {
+  const area = { left: 0, top: 0, right: 1400, bottom: 600 }
+  const centred = fitBlock({ area, ...TALL }, [])
+  const pillar = { left: 1200, top: 0, right: 1300, bottom: 600 }
+  const slid = fitBlock({ area, ...TALL }, [pillar])
+  assert.equal(slid.scale, centred.scale)
+  assert.deepEqual(slid.figure.right - slid.figure.left, centred.figure.right - centred.figure.left)
+  assert.ok(slid.legend.left + 240 <= pillar.left - 8, JSON.stringify(slid))
+  assert.equal(slid.figure.top, centred.figure.top)
+})
+
+test("when no slide clears the obstacles, the block is fitted again in the area left above those in its way", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  const wide = { left: 0, top: 600, right: 1100, bottom: 700 }
+  const lower = { left: 0, top: 650, right: 1100, bottom: 700 }
+  const aside = { left: 1200, top: 100, right: 1300, bottom: 200 }
+  assert.deepEqual(fitBlock({ area, ...TALL }, [lower, wide, aside]), fitBlock({ area: { ...area, bottom: 592 }, ...TALL }, []))
+})
+
+test("an obstacle reaching the top of the area, 8 px included, leaves the block centred", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  const centred = fitBlock({ area, ...TALL }, [])
+  assert.deepEqual(fitBlock({ area, ...TALL }, [{ left: 0, top: 8, right: 1100, bottom: 2000 }]), centred)
+  assert.deepEqual(fitBlock({ area, ...TALL }, [{ left: 0, top: 600, right: 1100, bottom: 700 }, { left: -10, top: -10, right: 1110, bottom: 810 }]), centred)
+})
+
+test("a block keeps 8 px from an obstacle: 8 px away is clear, 7 px away is not", () => {
+  const area = { left: 0, top: 0, right: 1400, bottom: 500 }
+  const centred = fitBlock({ area, ...TALL }, [])
+  const beside = (gap: number) => ({ left: centred.legend.left + 240 + gap, top: 0, right: 1400, bottom: 500 })
+  assert.deepEqual(fitBlock({ area, ...TALL }, [beside(8)]), centred)
+  assert.notDeepEqual(fitBlock({ area, ...TALL }, [beside(7)]), centred)
+  const below = (gap: number) => ({ left: 0, top: centred.figure.bottom + gap, right: 1400, bottom: 900 })
+  assert.deepEqual(fitBlock({ area, ...TALL }, [below(8)]), centred)
+  assert.notDeepEqual(fitBlock({ area, ...TALL }, [below(7)]), centred)
+  const before = (gap: number) => ({ left: 0, top: 0, right: centred.figure.left - gap, bottom: 500 })
+  assert.deepEqual(fitBlock({ area, ...TALL }, [before(8)]), centred)
+  assert.notDeepEqual(fitBlock({ area, ...TALL }, [before(7)]), centred)
+})
+
+test("a block keeps 8 px under an obstacle over it", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  const centred = fitBlock({ area, ...TALL }, [])
+  const over = (gap: number) => ({ left: 0, top: -100, right: 1100, bottom: centred.phrase.top - gap })
+  assert.deepEqual(fitBlock({ area, ...TALL }, [over(8)]), centred)
+  assert.notDeepEqual(fitBlock({ area, ...TALL }, [over(7)]), centred)
+})
+
+test("an obstacle over the phrase alone moves the block", () => {
+  const area = { left: 0, top: 0, right: 1400, bottom: 600 }
+  const centred = fitBlock({ area, ...TALL }, [])
+  const overPhrase = { left: centred.phrase.left + 10, top: centred.phrase.top + 10, right: centred.phrase.left + 20, bottom: centred.phrase.top + 20 }
+  assert.notDeepEqual(fitBlock({ area, ...TALL }, [overPhrase]), centred)
+})
+
+test("an obstacle taller than the area, which nothing clears, leaves the block centred", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  const everywhere = { left: -10, top: -10, right: 1110, bottom: 810 }
+  assert.deepEqual(fitBlock({ area, ...TALL }, [everywhere]), fitBlock({ area, ...TALL }, []))
 })
 
 test("a block is the same only when its scale and every side of every part are", () => {

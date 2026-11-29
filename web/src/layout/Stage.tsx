@@ -8,7 +8,7 @@ import { usePreview, type Hit, type PreviewStore } from "../preview/previewStore
 import { HubCaption, Marks } from "./Marks.tsx"
 import { dotMotion, motionOf, transitionOf, waveFor, type Motion, type MotionPreference, type Wave } from "./staging.ts"
 import { FixedSvg } from "./FixedSvg.tsx"
-import { PanZoomSvg, type PointerHandlers } from "./PanZoomSvg.tsx"
+import { PanZoomSvg, type PointerHandlers, type ZoomInput } from "./PanZoomSvg.tsx"
 
 // Chrome skips repainting SVG elements whose CSS transform transitions use coordinates around ±1.
 const DOT_SCALE = 100
@@ -38,12 +38,13 @@ type Props = {
   store: PreviewStore
   selected: DeputyId | null
   input: StageInput
+  zoom: ZoomInput
   motion: MotionPreference
   caption: string | null
   onTap: (hit: Hit | null, pointerType: string) => void
 }
 
-export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, showPhotos, colorOf, store, selected, input, motion, caption, onTap }: Props) {
+export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, showPhotos, colorOf, store, selected, input, zoom, motion, caption, onTap }: Props) {
   const { radius, snap } = scene
   const dotsRef = useRef<SVGGElement>(null)
   const hovered = useRef<DeputyId | null>(null)
@@ -160,6 +161,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
       if (active) setHovered(null)
       store.gesture(active)
     },
+    hits: client => hitAt(client.x, client.y) !== null,
   }
 
   const content = (
@@ -197,7 +199,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
   switch (input) {
     case "panZoom":
       return (
-        <PanZoomSvg svgRef={svgRef} viewBox={viewBox} {...handlers}>
+        <PanZoomSvg svgRef={svgRef} viewBox={viewBox} zoom={zoom} {...handlers}>
           {content}
         </PanZoomSvg>
       )
