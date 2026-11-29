@@ -44,6 +44,8 @@ type Props = {
   bottom: ReactNode
   finder: () => Promise<VoteFinder>
   voteCount: number | null
+  voteEditing: boolean
+  onVoteEditing: (editing: boolean) => void
   onPress: (offer: Offer) => Press
   onPickVote: (vote: Vote) => void
   onClearVote: () => void
@@ -126,7 +128,6 @@ function RailGlyph({ sentence }: { sentence: Sentence }) {
 
 function PanelBody(props: Props & { color: Sentence; layout: Sentence }) {
   const { rows, composition, bottom, color, layout, onPickVote } = props
-  const [voteEditing, setVoteEditing] = useState(false)
   const [followed, setFollowed] = useState<Follow | null>(null)
   const rowElements = useRef(new Map<RowKey, HTMLLIElement>())
 
@@ -172,8 +173,6 @@ function PanelBody(props: Props & { color: Sentence; layout: Sentence }) {
                 if (element) rowElements.current.set(row.key, element)
                 else rowElements.current.delete(row.key)
               }}
-              voteEditing={voteEditing}
-              onVoteEditing={setVoteEditing}
               onPickVote={pickVote}
               onFollow={follow}
             />
@@ -188,8 +187,6 @@ function PanelBody(props: Props & { color: Sentence; layout: Sentence }) {
 type RowProps = Props & {
   row: Row
   element: (element: HTMLLIElement | null) => void
-  voteEditing: boolean
-  onVoteEditing: (editing: boolean) => void
   onFollow: (key: RowKey) => void
 }
 

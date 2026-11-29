@@ -28,6 +28,8 @@ import { ConfigButton, ConfigPanel } from "./config/ConfigPanel.tsx"
 import { useConfig } from "./config/useConfig.ts"
 import { FeaturePanel } from "./panel/FeaturePanel.tsx"
 import { PhoneDock } from "./panel/PhoneDock.tsx"
+import { phraseOf } from "./panel/phrase.ts"
+import { PhraseBar } from "./panel/PhraseBar.tsx"
 import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
 import { besideSheet, toggled, type Side } from "./panel/side.ts"
 import { useSheet } from "./panel/useSheet.ts"
@@ -134,6 +136,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const [voteMissing, setVoteMissing] = useState(initial.voteDropped)
   const sheetOpen = selected !== null
   const [side, setSide] = useState<Side>(() => besideSheet("open", sheetOpen, crowded))
+  const [voteEditing, setVoteEditing] = useState(false)
   const [viewSheet, onViewSheet] = useSheet()
   const svgRef = useRef<SVGSVGElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -239,6 +242,13 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     return press
   }
 
+  const pickInPhrase = (offer: Offer) => {
+    const press = pressOffer(offer)
+    if (press.kind !== "wait" || !press.waiting) return
+    setSide(current => (current === "folded" ? "open" : current))
+    setVoteEditing(true)
+  }
+
   useEffect(() => {
     if (chrome.kind !== "full") return
     const onPopState = () => {
@@ -324,6 +334,8 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount }),
     [features, panelRead, chosen, voteCount],
   )
+  const voteDate = readVote !== null && readVote.vote.id === remembered ? readVote.vote.date : null
+  const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
 
   if (colored === null) return null
 
@@ -462,6 +474,8 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           bottom={photosAndConfig}
           finder={finder}
           voteCount={voteCount}
+          voteEditing={voteEditing}
+          onVoteEditing={setVoteEditing}
           onPress={pressOffer}
           onPickVote={pickVote}
           onClearVote={clearVote}
@@ -470,6 +484,11 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       )}
       <main className="stage" inert={searchingVote}>
         {stage}
+        {!phone && (
+          <div className="stage-top" data-overlay="" data-obstacle="">
+            <PhraseBar phrase={phrase} onPick={pickInPhrase} />
+          </div>
+        )}
         <div className="stage-bottom" data-overlay="">
           {hint && selected === null && !phone && <RestHint store={preview} touch={touchOnly} />}
           {(phone || folded) && voteHeader(false)}

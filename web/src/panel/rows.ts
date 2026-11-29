@@ -33,9 +33,9 @@ export type ChosenVote = { readonly number: number | null }
 
 type RowBase = { readonly key: RowKey; readonly name: string; readonly color: readonly ColorOffer[]; readonly layout: readonly LayoutOffer[] }
 
-export type FeatureRow = RowBase & { readonly kind: "feature"; readonly figures: readonly Figure[] }
+export type FeatureRow = RowBase & { readonly kind: "feature"; readonly source: Exclude<Source, VoteSource>; readonly figures: readonly Figure[] }
 
-export type VoteRow = RowBase & { readonly kind: "vote"; readonly chosen: ChosenVote | null; readonly figures: readonly Figure[] }
+export type VoteRow = RowBase & { readonly kind: "vote"; readonly source: VoteSource; readonly chosen: ChosenVote | null; readonly figures: readonly Figure[] }
 
 export type Row = FeatureRow | VoteRow
 
@@ -59,6 +59,7 @@ export function panelRows({ features, order, reading, chosen, votes }: RowInputs
   const featureRows = sources.map(
     (source): FeatureRow => ({
       kind: "feature",
+      source,
       key: rowKey(source),
       name: nameOf(source),
       figures: figuresOf(source, reading(source)),
@@ -68,6 +69,7 @@ export function panelRows({ features, order, reading, chosen, votes }: RowInputs
   )
   const voteRow: VoteRow = {
     kind: "vote",
+    source: VOTE,
     key: rowKey(VOTE),
     name: nameOf(VOTE),
     chosen,

@@ -1,0 +1,128 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { CategoryFeature } from "../data/features.ts"
+import { PANEL_ORDER } from "../sources/views.ts"
+import { VOTE_COLOR, type View } from "../view/view.ts"
+import { AGE, AGE_COLOR, CIVILITY, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
+import { phraseOf, type FixedWord, type MenuWord, type Phrase, type PhraseOption, type PhraseVote } from "./phrase.ts"
+import { panelRows, type Row } from "./rows.ts"
+import type { Intent } from "./viewState.ts"
+
+const REGION: CategoryFeature = { ...CIVILITY, key: "deputies/init.csv:region", title: "Région" }
+
+const ROWS = panelRows({ features: [...FEATURES, REGION], order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null })
+
+const LOADED: PhraseVote = { date: "2026-07-20" }
+
+const phrase = (view: View, vote: PhraseVote | null = null, pending: Intent | null = null, rows: readonly Row[] = ROWS) => phraseOf({ view, rows, pending, vote })
+
+const said = ({ layout, rank, color }: Phrase) => [layout.word, rank.word, color.word]
+
+const listed = (word: MenuWord | FixedWord) =>
+  word.kind === "menu" ? word.options.map(option => [option.label, option.kind === "offer" && option.checked, option.why]) : assert.fail(`${word.title} has no menu`)
+
+const offered = (word: MenuWord | FixedWord, label: string) => {
+  const option = word.kind === "menu" ? word.options.find(o => o.label === label) : undefined
+  return option?.kind === "offer" ? option.offer.choice : assert.fail(`${word.title}: ${label} cannot be picked`)
+}
+
+const MENU: MenuWord = { kind: "menu", title: "Disposition", word: "en colonnes", asked: false, options: [] }
+const FIXED: FixedWord = { kind: "fixed", title: "Rangés par", word: "chacun à sa place" }
+
+export const impossible: readonly (PhraseOption | Phrase)[] = [
+  // @ts-expect-error a greyed option is never shown as the one chosen
+  { kind: "off", label: "groupe", why: "impossible en demi-cercle", checked: true },
+  // @ts-expect-error a greyed option always says why
+  { kind: "off", label: "groupe", why: null },
+  // @ts-expect-error a greyed option carries nothing to press
+  { kind: "off", label: "groupe", why: "impossible en demi-cercle", offer: { channel: "layout", choice: GROUP_COLUMNS, label: "Colonnes", glyph: [{ kind: "dot", x: 0, y: 0, r: 1 }] } },
+  // @ts-expect-error only the rank can be fixed by the form, the colour always opens a menu
+  { layout: MENU, rank: MENU, color: FIXED },
+  // @ts-expect-error only the rank can be fixed by the form, the layout always opens a menu
+  { layout: FIXED, rank: MENU, color: MENU },
+]
+
+test("at rest the phrase says the hemicycle, each in place, coloured by group: the place is fixed by the form and the two other words open their menus", () => {
+  const { layout, rank, color } = phrase(DEFAULT_VIEW)
+  assert.deepEqual(said(phrase(DEFAULT_VIEW)), ["dans l'hémicycle", "chacun à sa place", "leur groupe"])
+  assert.deepEqual(rank, { kind: "fixed", title: "Rangés par", word: "chacun à sa place" })
+  assert.deepEqual([layout.title, layout.asked, color.title, color.asked], ["Disposition", false, "Colorés selon", false])
+  assert.deepEqual(listed(color), [
+    ["leur groupe", true, null],
+    ["leur âge", false, null],
+    ["leur civilité", false, null],
+    ["leur région", false, null],
+    ["leur vote", false, "à choisir dans la liste des votes"],
+  ])
+  assert.deepEqual(offered(color, "leur âge"), AGE_COLOR)
+  assert.deepEqual(offered(color, "leur vote"), VOTE_COLOR)
+})
+
+test("the layout menu offers each form from the source the view ranks by, else from the colour's, else from the first that takes it", () => {
+  const atRest = phrase({ scrutin: null, color: AGE_COLOR, layout: HEMICYCLE })
+  assert.deepEqual(listed(atRest.layout), [
+    ["dans l'hémicycle", true, null],
+    ["en colonnes", false, null],
+    ["en demi-cercle", false, "selon un vote, à choisir dans la liste des votes"],
+  ])
+  assert.deepEqual(offered(atRest.layout, "en colonnes"), { form: "columns", picks: { main: AGE } })
+  assert.deepEqual(offered(atRest.layout, "en demi-cercle"), VOTE_RINGS)
+  const ranked = phrase({ scrutin: null, color: GROUP_COLOR, layout: { form: "columns", picks: { main: CIVILITY } } })
+  assert.deepEqual(offered(ranked.layout, "en colonnes"), { form: "columns", picks: { main: CIVILITY } })
+  assert.deepEqual(offered(ranked.layout, "dans l'hémicycle"), HEMICYCLE)
+  assert.deepEqual(listed(ranked.layout).map(([, checked]) => checked), [false, true, false])
+  const voted = phrase({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE }, LOADED)
+  assert.deepEqual(offered(voted.layout, "en colonnes"), VOTE_COLUMNS)
+  assert.equal(listed(voted.layout)[2]?.[2], null)
+})
+
+test("a form that no source can take is left out of the layout menu", () => {
+  const noVoteRow = ROWS.filter(row => row.kind !== "vote")
+  assert.deepEqual(listed(phrase(DEFAULT_VIEW, null, null, noVoteRow).layout).map(([label]) => label), ["dans l'hémicycle", "en colonnes"])
+})
+
+test("the rank menu offers every source in the form shown, and greys those the form cannot take, saying why", () => {
+  const columns = phrase({ scrutin: null, color: GROUP_COLOR, layout: { form: "columns", picks: { main: AGE } } })
+  assert.deepEqual(columns.rank.kind === "menu" && [columns.rank.title, columns.rank.word, columns.rank.asked], ["Rangés par", "âge", false])
+  assert.deepEqual(listed(columns.rank), [
+    ["groupe", false, null],
+    ["âge", true, null],
+    ["civilité", false, null],
+    ["région", false, null],
+    ["leur vote", false, "à choisir dans la liste des votes"],
+  ])
+  assert.deepEqual(offered(columns.rank, "civilité"), { form: "columns", picks: { main: CIVILITY } })
+  const rings = phrase({ scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_RINGS }, LOADED)
+  assert.deepEqual(listed(rings.rank), [
+    ["groupe", false, "impossible en demi-cercle"],
+    ["âge", false, "impossible en demi-cercle"],
+    ["civilité", false, "impossible en demi-cercle"],
+    ["région", false, "impossible en demi-cercle"],
+    ["leur vote du 20 juillet 2026", true, null],
+  ])
+  assert.deepEqual(rings.rank.kind === "menu" && rings.rank.options.map(option => option.kind), ["off", "off", "off", "off", "offer"])
+})
+
+test("a vote waited for shows as the word asked, in the channel that waits, with the form it waits in", () => {
+  const rings = phrase(DEFAULT_VIEW, null, { channel: "layout", choice: VOTE_RINGS })
+  assert.deepEqual(said(rings), ["en demi-cercle", "leur vote ?", "leur groupe"])
+  assert.deepEqual([rings.layout.asked, rings.rank.kind === "menu" && rings.rank.asked, rings.color.asked], [false, true, false])
+  assert.deepEqual(listed(rings.layout).map(([, checked]) => checked), [false, false, true])
+  const colour = phrase({ scrutin: null, color: AGE_COLOR, layout: GROUP_COLUMNS }, null, { channel: "color", choice: VOTE_COLOR })
+  assert.deepEqual(said(colour), ["en colonnes", "groupe", "leur vote ?"])
+  assert.deepEqual([colour.rank.kind === "menu" && colour.rank.asked, colour.color.asked], [false, true])
+  assert.deepEqual(listed(colour.color).at(-1), ["leur vote", true, "à choisir dans la liste des votes"])
+})
+
+test("a chosen vote is named with its date once loaded, no longer asks to be chosen, and a view ranked and coloured by it says « ce vote » for the colour", () => {
+  const voted = (view: View, vote: PhraseVote) => said(phrase(view, vote))
+  assert.deepEqual(voted({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE }, LOADED), ["dans l'hémicycle", "chacun à sa place", "leur vote du 20 juillet 2026"])
+  assert.deepEqual(voted({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE }, { date: null }), ["dans l'hémicycle", "chacun à sa place", "leur vote"])
+  assert.deepEqual(voted({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: VOTE_RINGS }, LOADED), ["en demi-cercle", "leur vote du 20 juillet 2026", "ce vote"])
+  assert.deepEqual(voted({ scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_COLUMNS }, LOADED), ["en colonnes", "leur vote du 20 juillet 2026", "leur groupe"])
+  assert.deepEqual(voted({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: GROUP_COLUMNS }, LOADED), ["en colonnes", "groupe", "leur vote du 20 juillet 2026"])
+  const kept = phrase({ scrutin: null, color: CIVILITY_COLOR, layout: GROUP_COLUMNS }, { date: null })
+  assert.deepEqual(listed(kept.color).at(-1), ["leur vote", false, null])
+  assert.deepEqual(listed(kept.rank).at(-1), ["leur vote", false, null])
+  assert.equal(listed(kept.layout).at(-1)?.[2], null)
+})
