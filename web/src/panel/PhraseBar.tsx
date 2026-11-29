@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
 import type { FixedWord, MenuWord, Phrase, PhraseOption } from "./phrase.ts"
+import { menuKey, openingFocus, shiftInto } from "./phraseMenu.ts"
 import type { Offer } from "./rows.ts"
 
 type SlotKey = keyof Phrase
@@ -52,14 +53,14 @@ type SlotProps = { word: MenuWord; after: string; open: boolean; onToggle: () =>
 function MenuSlot({ word, after, open, onToggle, onClose, onPick }: SlotProps) {
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  const items = useRef<(HTMLButtonElement | null)[]>([])
 
   useLayoutEffect(() => {
     const element = menu.current
     if (!open || !element) return
     keepInStage(element)
-    const items = enabledItems(element)
-    const first = items.find(item => item.getAttribute("aria-checked") === "true") ?? items[0]
-    first?.focus({ preventScroll: true })
+    const first = openingFocus(word.options)
+    if (first !== null) items.current[first]?.focus({ preventScroll: true })
   }, [open])
 
   const close = () => {
@@ -73,17 +74,12 @@ function MenuSlot({ word, after, open, onToggle, onClose, onPick }: SlotProps) {
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault()
-      close()
-      return
-    }
-    const items = menu.current ? enabledItems(menu.current) : []
-    const at = items.findIndex(item => item === document.activeElement)
-    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key]
-    if (next === undefined || items.length === 0) return
+    const focused = items.current.findIndex(item => item !== null && item === document.activeElement)
+    const action = menuKey(word.options, focused === -1 ? null : focused, e.key)
+    if (action.kind === "none") return
     e.preventDefault()
-    items[(next + items.length) % items.length]?.focus()
+    if (action.kind === "close") close()
+    else items.current[action.index]?.focus()
   }
 
   return (
@@ -105,8 +101,15 @@ function MenuSlot({ word, after, open, onToggle, onClose, onPick }: SlotProps) {
           <button type="button" className="phrase-back" tabIndex={-1} aria-label="Fermer le menu" onClick={close} />
           <div className="phrase-menu" role="menu" aria-label={word.title} ref={menu} onKeyDown={onKeyDown}>
             <p className="phrase-menu-title">{word.title}</p>
-            {word.options.map(option => (
-              <OptionItem key={option.label} option={option} onPick={pick} />
+            {word.options.map((option, index) => (
+              <OptionItem
+                key={option.label}
+                option={option}
+                ref={item => {
+                  items.current[index] = item
+                }}
+                onPick={pick}
+              />
             ))}
           </div>
         </>
@@ -115,9 +118,12 @@ function MenuSlot({ word, after, open, onToggle, onClose, onPick }: SlotProps) {
   )
 }
 
-function OptionItem({ option, onPick }: { option: PhraseOption; onPick: (offer: Offer) => void }) {
+type OptionProps = { option: PhraseOption; ref: Ref<HTMLButtonElement>; onPick: (offer: Offer) => void }
+
+function OptionItem({ option, ref, onPick }: OptionProps) {
   return (
     <button
+      ref={ref}
       type="button"
       className="phrase-option"
       role="menuitemradio"
@@ -131,16 +137,10 @@ function OptionItem({ option, onPick }: { option: PhraseOption; onPick: (offer: 
   )
 }
 
-function enabledItems(menu: HTMLElement): HTMLButtonElement[] {
-  return [...menu.querySelectorAll<HTMLButtonElement>("[role=menuitemradio]:not(:disabled)")]
-}
-
 function keepInStage(menu: HTMLElement) {
   menu.style.translate = ""
   const stage = menu.closest(".stage")
   if (!stage) return
-  const box = menu.getBoundingClientRect()
-  const area = stage.getBoundingClientRect()
-  const shift = Math.max(area.left + MENU_MARGIN - box.left, Math.min(0, area.right - MENU_MARGIN - box.right))
+  const shift = shiftInto(menu.getBoundingClientRect(), stage.getBoundingClientRect(), MENU_MARGIN)
   if (shift !== 0) menu.style.translate = `${shift}px 0`
 }

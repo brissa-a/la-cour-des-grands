@@ -8,3 +8,7 @@ export function besideSheet(side: Side, sheetOpen: boolean, crowded: boolean): S
   if (sheetOpen && crowded) return side === "open" ? "yielded" : side
   return side === "yielded" ? "open" : side
 }
+
+export function votesCloseSheet(side: Side): boolean {
+  return side === "yielded"
+}

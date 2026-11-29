@@ -31,9 +31,9 @@ import { PhoneDock } from "./panel/PhoneDock.tsx"
 import { phraseOf } from "./panel/phrase.ts"
 import { PhraseBar } from "./panel/PhraseBar.tsx"
 import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
-import { besideSheet, toggled, type Side } from "./panel/side.ts"
+import { besideSheet, toggled, votesCloseSheet, type Side } from "./panel/side.ts"
 import { useSheet } from "./panel/useSheet.ts"
-import { chosenVote, cleared, initialState, pendingIntent, picked, pressed, type Press, type ViewState } from "./panel/viewState.ts"
+import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, type Press, type ViewState } from "./panel/viewState.ts"
 import { composition } from "./panel/summary.ts"
 import { undrawnNotes } from "./panel/voteTexts.ts"
 import { hasOpenedPanel, rememberPanelOpened } from "./preview/firstUse.ts"
@@ -185,6 +185,10 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   useEffect(() => setSide(current => besideSheet(current, sheetOpen, crowded)), [sheetOpen, crowded])
 
   useEffect(() => {
+    if (phone) setVoteEditing(false)
+  }, [phone])
+
+  useEffect(() => {
     if (sheetOpen || !phone) onViewSheet({ kind: "close" })
   }, [sheetOpen, phone, onViewSheet])
 
@@ -243,9 +247,15 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   }
 
   const pickInPhrase = (offer: Offer) => {
-    const press = pressOffer(offer)
-    if (press.kind !== "wait" || !press.waiting) return
-    setSide(current => (current === "folded" ? "open" : current))
+    const { state, asksVote } = opted(panel, offer)
+    update(state)
+    if (!asksVote) return
+    if (votesCloseSheet(side)) {
+      close()
+      // history.back() closes the sheet only at popstate; until then the unfolded panel and the sheet would squeeze the figure together.
+      setSelected(null)
+    }
+    setSide("open")
     setVoteEditing(true)
   }
 

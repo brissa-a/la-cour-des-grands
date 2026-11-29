@@ -20,6 +20,10 @@ export type Press = { readonly kind: "view" } | { readonly kind: "wait"; readonl
 
 type Pressed = { readonly state: ViewState; readonly press: Press }
 
+export type Opted = { readonly state: ViewState; readonly asksVote: boolean }
+
+type Waiting = (pending: Intent | null, intent: Intent) => Intent | null
+
 const VIEWED: Press = { kind: "view" }
 
 export function initialState({ view, fallback }: Pick<ParsedView, "view" | "fallback">): ViewState {
@@ -35,12 +39,12 @@ export function pendingIntent(state: ViewState): Intent | null {
 }
 
 export function pressed(state: ViewState, offer: Offer): Pressed {
-  switch (state.kind) {
-    case "chosen":
-      return { state: shown(state, applied(offer, state.view, state.vote)), press: VIEWED }
-    case "none":
-      return pressedWithoutVote(state, offer)
-  }
+  return chosenBy(state, offer, toggledWait)
+}
+
+export function opted(state: ViewState, offer: Offer): Opted {
+  const { state: next, press } = chosenBy(state, offer, askedWait)
+  return { state: next, asksVote: press.kind === "wait" }
 }
 
 export function picked(state: ViewState, vote: VoteId): VoteChosen {
@@ -55,25 +59,38 @@ export function waitsFor(pending: Intent | null, glyph: { readonly choice: Color
   return pending !== null && choiceKey(pending.choice) === choiceKey(glyph.choice)
 }
 
-function pressedWithoutVote(state: NoVote, offer: Offer): Pressed {
+function chosenBy(state: ViewState, offer: Offer, waiting: Waiting): Pressed {
+  switch (state.kind) {
+    case "chosen":
+      return { state: shown(state, applied(offer, state.view, state.vote)), press: VIEWED }
+    case "none":
+      return chosenWithoutVote(state, offer, waiting)
+  }
+}
+
+function chosenWithoutVote(state: NoVote, offer: Offer, waiting: Waiting): Pressed {
   const { view, pending } = state
   switch (offer.channel) {
     case "color":
-      if (readsVote(offer.choice)) return waited(state, { channel: "color", choice: offer.choice })
+      if (readsVote(offer.choice)) return waited(state, { channel: "color", choice: offer.choice }, waiting)
       return {
         state: { ...state, view: { scrutin: null, color: offer.choice, layout: view.layout }, fallback: offer.choice, pending: outlived(pending, "color") },
         press: VIEWED,
       }
     case "layout":
-      if (readsVote(offer.choice)) return waited(state, { channel: "layout", choice: offer.choice })
+      if (readsVote(offer.choice)) return waited(state, { channel: "layout", choice: offer.choice }, waiting)
       return { state: { ...state, view: { scrutin: null, color: view.color, layout: offer.choice }, pending: outlived(pending, "layout") }, press: VIEWED }
   }
 }
 
-function waited(state: NoVote, intent: Intent): Pressed {
-  const again = waitsFor(state.pending, intent)
-  return { state: { ...state, pending: again ? null : intent }, press: { kind: "wait", waiting: !again } }
+function waited(state: NoVote, intent: Intent, waiting: Waiting): Pressed {
+  const pending = waiting(state.pending, intent)
+  return { state: { ...state, pending }, press: { kind: "wait", waiting: pending !== null } }
 }
+
+const toggledWait: Waiting = (pending, intent) => (waitsFor(pending, intent) ? null : intent)
+
+const askedWait: Waiting = (_, intent) => intent
 
 function outlived(pending: Intent | null, chosenChannel: Channel): Intent | null {
   return pending?.channel === chosenChannel ? null : pending
