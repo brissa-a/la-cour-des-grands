@@ -14,10 +14,12 @@ const sourceOf = (path: string) => readFile(new URL(`../../${path}`, import.meta
 const TOKEN = "tk_not_a_real_token"
 const KEY = "sk-ant-not-a-real-key-0123456789"
 const BUILT_FRONT = "the front npm run build writes"
-const CHECKOUT_EDIT = "# edited in the checkout, never committed\n"
+const CHECKOUT_EDIT = "# the staging compose file of the checkout's HEAD\n"
+const BRANCH_EDIT = "# a branch's own staging compose file\n"
+const UNCOMMITTED = "# edited in the checkout, never committed\n"
 
 type Call = { readonly tool: string; readonly args: readonly string[]; readonly token: string | null; readonly key: string | null; readonly tag: string | null; readonly liveOrigin: string | null }
-type Fake = { readonly volume?: "absent"; readonly checkData?: "fails"; readonly robots?: "absent"; readonly live?: "fails" }
+type Fake = { readonly volume?: "absent"; readonly checkData?: "fails"; readonly health?: "ready on the 4th read" | "never ready"; readonly robots?: "absent"; readonly live?: "fails" }
 
 const scratch = await mkdtemp(join(tmpdir(), "server-deploy-staging-"))
 after(() => rm(scratch, { recursive: true, force: true }))
@@ -48,10 +50,10 @@ async function commitAll(checkout: string, message: string): Promise<string> {
   return git(checkout, "rev-parse", "HEAD")
 }
 
-type Repository = { readonly checkout: string; readonly beforeServer: string; readonly beforeStaging: string; readonly main: string; readonly branch: string }
+type Repository = { readonly checkout: string; readonly beforeServer: string; readonly beforeStaging: string; readonly main: string; readonly branch: string; readonly head: string }
 
-// Origin's main: a commit older than server/, one older than the staging files, then this repository's; a branch on top of it. The
-// checkout is on main, its staging compose file edited.
+// Origin's main: a commit older than server/, one older than the staging files, then this repository's; a branch on top of it with a
+// staging compose file of its own. The checkout is on a third branch of origin, whose staging compose file differs from both.
 async function repository(): Promise<Repository> {
   const repo = await mkdtemp(join(scratch, "repo-"))
   const checkout = join(repo, "checkout")
@@ -69,11 +71,14 @@ async function repository(): Promise<Repository> {
   await git(checkout, "push", "--quiet", "origin", "main")
   await git(checkout, "switch", "--quiet", "-c", "branch")
   await put(checkout, "server/src/main.ts", "on a branch")
+  await appendFile(join(checkout, STAGING_COMPOSE), BRANCH_EDIT)
   const branch = await commitAll(checkout, "branch")
   await git(checkout, "push", "--quiet", "origin", "branch")
-  await git(checkout, "switch", "--quiet", "main")
+  await git(checkout, "switch", "--quiet", "-c", "staging", main)
   await appendFile(join(checkout, STAGING_COMPOSE), CHECKOUT_EDIT)
-  return { checkout, beforeServer, beforeStaging, main, branch }
+  const head = await commitAll(checkout, "the checkout's staging compose file")
+  await git(checkout, "push", "--quiet", "origin", "staging")
+  return { checkout, beforeServer, beforeStaging, main, branch, head }
 }
 
 const RECORD = `const { appendFileSync } = require("node:fs")
@@ -110,9 +115,15 @@ if (args.includes("test:live") && process.env.FAKE_LIVE === "fails") process.exi
 
 const FAKE_CURL = `#!/usr/bin/env node
 ${RECORD}
-if (!args.includes("--dump-header")) process.stdout.write('{"status":"ok","data":"ready"}')
+const health = process.env.FAKE_HEALTH
+const reads = require("node:fs").readFileSync(process.env.FAKE_LOG, "utf8").split("\\n").filter(line => line.includes("/healthz")).length
+const ready = health === "" || (health === "ready on the 4th read" && reads >= 4)
+if (!args.includes("--dump-header")) process.stdout.write(JSON.stringify({ status: "ok", data: ready ? "ready" : "loading" }))
 else process.stdout.write("HTTP/2 200\\r\\ncontent-type: text/html\\r\\n" + (process.env.FAKE_ROBOTS === "absent" ? "" : "x-robots-tag: noindex, nofollow\\r\\n") + "\\r\\n")
 `
+
+const FAKE_SLEEP = `#!/usr/bin/env node
+${RECORD}`
 
 function isStrings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === "string")
@@ -141,15 +152,15 @@ function buildOf(text: string): Build {
 
 type Run = { readonly status: number | null; readonly stdout: string; readonly stderr: string; readonly calls: readonly Call[]; readonly build: Build | null }
 
-// The checkout's deploy-staging.sh, in a session of its own (no terminal), against git itself and fake docker, npm and curl; the shell
-// exports the ntfy token and the Anthropic key, which their files hold too.
+// The checkout's deploy-staging.sh, in a session of its own (no terminal), against git itself and fake docker, npm, curl and sleep; the
+// shell exports the ntfy token and the Anthropic key, which their files hold too.
 async function deployStaging(checkout: string, args: readonly string[], fake: Fake = {}, env: Readonly<Record<string, string>> = {}): Promise<Run> {
   const run = await mkdtemp(join(scratch, "run-"))
   const bin = join(run, "bin")
   await mkdir(bin)
   await put(run, "home/.config/ntfy/lcdg_pipeline-token", TOKEN)
   await put(run, "home/.config/anthropic/lcdg_pipeline-key", `${KEY}\n`)
-  for (const [name, script] of Object.entries({ docker: FAKE_DOCKER, npm: FAKE_NPM, curl: FAKE_CURL })) {
+  for (const [name, script] of Object.entries({ docker: FAKE_DOCKER, npm: FAKE_NPM, curl: FAKE_CURL, sleep: FAKE_SLEEP })) {
     await writeFile(join(bin, name), script)
     await chmod(join(bin, name), 0o755)
   }
@@ -169,6 +180,7 @@ async function deployStaging(checkout: string, args: readonly string[], fake: Fa
       FAKE_BUILT: built,
       FAKE_VOLUME: fake.volume ?? "",
       FAKE_CHECK_DATA: fake.checkData ?? "",
+      FAKE_HEALTH: fake.health ?? "",
       FAKE_ROBOTS: fake.robots ?? "",
       FAKE_LIVE: fake.live ?? "",
       ...env,
@@ -310,12 +322,26 @@ test("without --run or --yes, with more than one commit, or with --run and no te
   assert.deepEqual(calls, [])
 })
 
-test("a commit no branch of origin holds now is refused before anything is built or sent: never pushed, left by a branch deleted from origin, or when origin cannot be reached; so is a name for no commit, or a commit older than the service", { timeout: 60_000 }, async () => {
+test("a commit no branch of origin holds now is refused before anything is built or sent: never pushed, held by origin only as a pull request's head or a tag, left by a branch deleted from origin, or when origin cannot be reached; so is a name for no commit, or a commit older than the service", { timeout: 60_000 }, async () => {
   const cases: readonly (readonly [string, RegExp, (repository: Repository) => Promise<readonly string[]>])[] = [
     ["never pushed", /no branch of origin holds [0-9a-f]{40}: push it first/, async ({ checkout }) => {
       await put(checkout, "server/src/main.ts", "committed, never pushed")
       await commitAll(checkout, "local")
       return ["--yes"]
+    }],
+    // GitHub keeps refs/pull/<n>/head for every pull request, a fork's or one whose branch is deleted.
+    ["held by origin only as a pull request's head", /no branch of origin holds [0-9a-f]{40}: push it first/, async ({ checkout }) => {
+      await put(checkout, "server/src/main.ts", "in a pull request")
+      await commitAll(checkout, "pull request")
+      await git(checkout, "push", "--quiet", "origin", "HEAD:refs/pull/1/head")
+      return ["--yes"]
+    }],
+    ["held by origin only as a tag", /no branch of origin holds [0-9a-f]{40}: push it first/, async ({ checkout }) => {
+      await put(checkout, "server/src/main.ts", "tagged")
+      await commitAll(checkout, "tagged")
+      await git(checkout, "tag", "--annotate", "--message=tagged", "only-a-tag")
+      await git(checkout, "push", "--quiet", "origin", "refs/tags/only-a-tag")
+      return ["--yes", "only-a-tag"]
     }],
     ["on a branch deleted from origin, its origin/ ref left here", /no branch of origin holds [0-9a-f]{40}: push it first/, async ({ checkout, branch }) => {
       await git(join(checkout, "..", "origin.git"), "branch", "--quiet", "-D", "branch")
@@ -338,12 +364,39 @@ test("a commit no branch of origin holds now is refused before anything is built
   }
 })
 
-test("a commit any branch of origin holds deploys from its own files, older than the staging files or not, with the checkout's staging compose file in place of its own, as the image tagged with it", { timeout: 60_000 }, async () => {
+test("this checkout's script, confirm.sh and staging compose file must be those of its HEAD, which a branch of origin holds, or nothing is built or sent: changed and not committed, staged or not, or committed and not pushed", { timeout: 60_000 }, async () => {
+  const changed = /this checkout changed files staging takes from it, and no commit holds the change: commit and push it, or restore them/
+  const cases: readonly (readonly [string, RegExp, (checkout: string) => Promise<unknown>])[] = [
+    ["the staging compose file, not staged", changed, checkout => appendFile(join(checkout, STAGING_COMPOSE), UNCOMMITTED)],
+    ["the staging compose file, staged", changed, async checkout => {
+      await appendFile(join(checkout, STAGING_COMPOSE), UNCOMMITTED)
+      await git(checkout, "add", STAGING_COMPOSE)
+    }],
+    ["the script", changed, checkout => appendFile(join(checkout, SCRIPT), UNCOMMITTED)],
+    ["confirm.sh", changed, checkout => appendFile(join(checkout, "server/deploy/confirm.sh"), UNCOMMITTED)],
+    ["the staging compose file, committed and not pushed", /no branch of origin holds this checkout's HEAD.*: push it first/, async checkout => {
+      await appendFile(join(checkout, STAGING_COMPOSE), UNCOMMITTED)
+      return commitAll(checkout, "not pushed")
+    }],
+  ]
+  for (const [name, reason, make] of cases) {
+    const { checkout, main } = await repository()
+    await make(checkout)
+    const { status, stderr, calls } = await deployStaging(checkout, ["--yes", main])
+    assert.equal(status, 1, name)
+    assert.match(stderr, reason, name)
+    assert.deepEqual(calls, [], name)
+  }
+})
+
+test("a commit any branch of origin holds deploys from its own files, not the checkout's, older than the staging files or not, with the staging compose file of the checkout's HEAD in place of its own, as the image tagged with it", { timeout: 60_000 }, async () => {
   const repo = await repository()
-  const checkoutCompose = await readFile(join(repo.checkout, STAGING_COMPOSE), "utf8")
-  assert.ok(checkoutCompose.endsWith(CHECKOUT_EDIT))
+  const checkoutCompose = await git(repo.checkout, "show", `HEAD:${STAGING_COMPOSE}`)
+  assert.ok(checkoutCompose.endsWith(CHECKOUT_EDIT.trim()) && !checkoutCompose.includes(BRANCH_EDIT.trim()))
+  await put(repo.checkout, "server/src/main.ts", UNCOMMITTED)
   const image = imageName(field(STAGING, "services", "lcdg-staging-server"))
-  for (const [commit, args] of [[repo.main, ["--yes"]], [repo.beforeStaging, ["--yes", repo.beforeStaging]], [repo.branch, ["--yes", repo.branch.slice(0, 7)]]] as const) {
+  const deploys = [[repo.head, ["--yes"]], [repo.main, ["--yes", "main"]], [repo.beforeStaging, ["--yes", repo.beforeStaging]], [repo.branch, ["--yes", repo.branch.slice(0, 7)]]] as const
+  for (const [commit, args] of deploys) {
     const { status, stderr, calls, build } = await deployStaging(repo.checkout, args)
     assert.equal(status, 0, stderr)
     const committed = new Map<string, string>([["web/dist/index.html", BUILT_FRONT], [STAGING_COMPOSE, checkoutCompose]])
@@ -357,12 +410,13 @@ test("a commit any branch of origin holds deploys from its own files, older than
   }
 })
 
-test("the staging deploy names only the staging project, through the staging compose file, and never a volume but production's data, read-only, nor the pipeline", { timeout: 60_000 }, async () => {
+test("the staging deploy names only the staging project, through the staging compose file, whose start removes the containers of services the file no longer names, and never a volume but production's data, read-only, nor the pipeline", { timeout: 60_000 }, async () => {
   const { checkout } = await repository()
   const { status, stderr, calls } = await deployStaging(checkout, ["--yes"])
   assert.equal(status, 0, stderr)
   const sent = calls.filter(call => call.tool === "docker")
-  assert.ok(sent.some(call => call.args.includes("up")))
+  const [up, ...laterUps] = sent.filter(call => call.args.includes("up"))
+  assert.ok(up?.args.includes("--remove-orphans") && laterUps.length === 0, JSON.stringify(up))
   for (const { args } of sent) {
     const line = args.join(" ")
     if (args.includes("compose")) {
@@ -382,6 +436,17 @@ test("the ntfy token and the Anthropic key, exported by the shell and kept in th
   assert.ok(calls.length > 0)
   for (const call of calls) assert.deepEqual([call.token, call.key], [null, null], `${call.tool} ${call.args.join(" ")}`)
   assert.ok(!stderr.includes(TOKEN) && !stderr.includes(KEY))
+})
+
+test("the deploy's summary names what stays on the box: the image it built, and the staging's render cache volume as compose names it", { timeout: 60_000 }, async () => {
+  const { checkout, head } = await repository()
+  const { status, stdout, stderr } = await deployStaging(checkout, ["--yes"])
+  assert.equal(status, 0, stderr)
+  const summary = stdout.slice(stdout.lastIndexOf("== Summary"))
+  const image = imageName(field(STAGING, "services", "lcdg-staging-server"))
+  const cache = String(field(STAGING, "volumes", "cache", "name"))
+  assert.ok(summary.includes(`(${image}:${head.slice(0, 12)})`) && summary.includes(`image ls ${image}`), summary)
+  assert.ok(summary.includes(`the volume ${cache}, stays`) && summary.includes(`volume rm ${cache} `), summary)
 })
 
 test("every docker command is shown with its values before it runs, and only the image's build and the project's start are marked as writes", { timeout: 60_000 }, async () => {
@@ -416,6 +481,24 @@ test("a staging deploy stops before it starts anything when production's data vo
     assert.ok(valueAfter(check, "--network") === "none" && check.includes("--read-only") && check.indexOf("run") < check.indexOf("--read-only"), check.join(" "))
     assert.ok(calls.findIndex(call => call.args.includes("server/src/checkData.ts")) < calls.findIndex(call => call.args.includes("up")))
   }
+})
+
+test("the deploy reads the health of the origin every 2 s until its data version has loaded, then goes on, and fails once 2 minutes have passed without it", { timeout: 60_000 }, async () => {
+  const { checkout } = await repository()
+  const reads = (calls: readonly Call[]) => calls.filter(call => call.tool === "curl" && call.args.at(-1) === `${ORIGIN}/healthz`).length
+  const slept = (calls: readonly Call[]) => calls.filter(call => call.tool === "sleep").map(call => Number(call.args.join(" ")))
+  const late = await deployStaging(checkout, ["--yes"], { health: "ready on the 4th read" })
+  assert.equal(late.status, 0, late.stderr)
+  assert.equal(reads(late.calls), 4)
+  assert.deepEqual(slept(late.calls), [2, 2, 2])
+  assert.ok(late.stdout.includes(`ok    ${ORIGIN}/healthz`), late.stdout)
+  const never = await deployStaging(checkout, ["--yes"], { health: "never ready" })
+  assert.equal(never.status, 1)
+  assert.ok(never.stdout.includes(`FAIL  ${ORIGIN}/healthz`), never.stdout)
+  assert.match(never.stderr, /1 check\(s\) failed/)
+  const waited = slept(never.calls).reduce((total, seconds) => total + seconds, 0)
+  assert.ok(waited > 110 && waited <= 120, String(waited))
+  assert.ok(never.calls.some(call => call.tool === "npm" && call.args.includes("test:live")), "the checks after it still run")
 })
 
 test("the deploy checks from outside the origin the service writes, with the commit's own live test, and fails when an answer lacks X-Robots-Tag or that test fails", { timeout: 60_000 }, async () => {

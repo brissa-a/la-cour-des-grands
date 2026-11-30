@@ -3,13 +3,16 @@
 # https://lcdg.kxv.fr, the compose project lcdg-staging on the Dedibox. Repeatable. Each command is shown first; with --run each write
 # waits for "yes", with --yes it runs at once (see "Confirmations" in server/README.md).
 # 1. Checks that a branch of origin, as origin holds it now, has the commit, and that the commit has the server/ layout.
-# 2. Checks that the box has the edge network and production's data volume lcdg-data.
-# 3. Builds the front from the commit's files (git archive), with this checkout's docker-compose.staging.yml in place of the commit's,
+# 2. Checks that the files staging takes from this checkout, this script, confirm.sh and docker-compose.staging.yml, are those of its
+#    HEAD, which a branch of origin must hold too.
+# 3. Checks that the box has the edge network and production's data volume lcdg-data.
+# 4. Builds the front from the commit's files (git archive), with this checkout's docker-compose.staging.yml in place of the commit's,
 #    so that a commit older than that file deploys too, then the image lcdg-staging-server:<commit> on the box.
-# 4. Checks that the image can serve the version production's current.json names, then (re)starts lcdg-staging.
-# 5. Checks https://lcdg.kxv.fr from outside: the data loaded, X-Robots-Tag, the commit's live test.
-# It never touches the project lcdg, nor creates, writes or removes a volume: it reads lcdg-data read-only, as production's pipeline
-# leaves it, so a branch that changes the data's format cannot be tried here. The images of earlier staging deploys stay on the box.
+# 5. Checks that the image can serve the version production's current.json names, then (re)starts lcdg-staging.
+# 6. Checks https://lcdg.kxv.fr from outside: the data loaded, X-Robots-Tag, the commit's live test.
+# It never touches the project lcdg. It reads lcdg-data read-only, as production's pipeline leaves it, so a branch that changes the
+# data's format cannot be tried here. The only volume it creates is lcdg-staging_cache, the staging's render cache, at its first start,
+# and it removes none: that volume and the images of earlier staging deploys stay on the box.
 set -euo pipefail
 
 usage() {
@@ -32,6 +35,7 @@ readonly PROJECT=lcdg-staging
 readonly IMAGE=lcdg-staging-server
 readonly DATA_VOLUME=lcdg-data
 readonly COMPOSE_FILE=server/deploy/docker-compose.staging.yml
+readonly CACHE_VOLUME=${PROJECT}_cache
 
 # A shell that rolled production back holds them (server/README.md): nothing here may pass them on.
 unset NTFY_TOKEN ANTHROPIC_API_KEY
@@ -64,6 +68,16 @@ if [[ -n $captured ]]; then die "no branch of origin holds $commit: push it firs
 capture read "List the service's Dockerfile and data check in $commit" git -C "$root" ls-tree --name-only "$commit" -- server/deploy/Dockerfile server/src/checkData.ts
 if [[ $captured != *server/deploy/Dockerfile* || $captured != *server/src/checkData.ts* ]]; then die "$commit has no server/deploy/Dockerfile or server/src/checkData.ts: it is older than the service staging runs"; fi
 readonly commit tag=${commit:0:12}
+
+step "This checkout's staging files"
+checkout_files=(server/deploy/deploy-staging.sh server/deploy/confirm.sh "$COMPOSE_FILE")
+capture read "List the changes no commit holds, staged, unstaged or untracked, in the files staging takes from this checkout" \
+  git -C "$root" status --porcelain -- "${checkout_files[@]}" ||
+  die "could not read the state of this checkout"
+if [[ -n $captured ]]; then die "this checkout changed files staging takes from it, and no commit holds the change: commit and push it, or restore them"$'\n'"$captured"; fi
+capture read "List a commit of this checkout's HEAD that no branch of origin holds" git -C "$root" rev-list --max-count=1 HEAD --not "${heads[@]}" ||
+  die "could not compare this checkout's HEAD with the branches of origin: run the script again"
+if [[ -n $captured ]]; then die "no branch of origin holds this checkout's HEAD, whose script, confirm.sh and staging compose file deploy: push it first, staging deploys only what origin holds"; fi
 
 step "The box"
 invoke read "Check that Traefik's network edge exists on $CONTEXT" docker --context "$CONTEXT" network inspect --format '{{.Name}}' edge >/dev/null ||
@@ -127,4 +141,6 @@ report "$live" "the live test of $commit against $ORIGIN"
 step "Summary"
 printf '%s runs %s (%s:%s) on the data of production, read-only.\n' "$ORIGIN" "$commit" "$IMAGE" "$tag"
 printf 'Images of earlier staging deploys stay on %s: docker --context %s image ls %s\n' "$CONTEXT" "$CONTEXT" "$IMAGE"
+printf 'The render cache of %s, the volume %s, stays on %s, compose down included: docker --context %s volume rm %s once %s is down\n' \
+  "$PROJECT" "$CACHE_VOLUME" "$CONTEXT" "$CONTEXT" "$CACHE_VOLUME" "$PROJECT"
 if ((failures > 0)); then die "$failures check(s) failed"; fi
