@@ -1,6 +1,7 @@
 import { POSITION_COLORS } from "../sources/views.ts"
 import type { DeputyId } from "../data/assembly.ts"
-import { cardShown, usePreview, type PreviewStore } from "../preview/previewStore.ts"
+import { cardShown, type PreviewStore } from "../preview/previewStore.ts"
+import { usePreview } from "../preview/usePreview.ts"
 import { longDate, shortDate } from "../profile/format.ts"
 import type { VotePosition } from "../votes/positions.ts"
 import type { VoteView } from "../votes/useVoteView.ts"

@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from "react"
 import type { Config } from "../config/config.ts"
 import type { DeputyId } from "../data/assembly.ts"
 import type { CardPolicy } from "../forms/form.ts"
 import type { Anchor, Point } from "./placement.ts"
+import { calmDelay, extend, type Trail } from "./trail.ts"
 
 export type PreviewOptions = Config["preview"]
 
@@ -41,8 +41,6 @@ export type PreviewStore = {
 const GESTURE_TAIL_MS = 150
 const FOLLOW_SPEED_FACTOR = 2
 
-type Move = { t: number; length: number }
-
 export function createPreviewStore(initial: PreviewOptions, now: () => number = () => performance.now()): PreviewStore {
   let options = initial
   let state: PreviewState = { target: null, card: null }
@@ -50,9 +48,7 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
   let dismissed: DeputyId | null = null
   let pausedUntil = 0
   let gestureActive = false
-  let moves: Move[] = []
-  let last: Point | null = null
-  let trackedSince = 0
+  let pointer: Trail | null = null
   const listeners = new Set<() => void>()
 
   const set = (next: PreviewState) => {
@@ -70,7 +66,7 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
     timer = setTimeout(() => set({ target: id, card: { id, geometry, visible: true, via: "hover" } }), delay)
   }
 
-  const blocked = () => gestureActive || now() < pausedUntil
+  const blocked = () => gestureActive || now() < pausedUntil || (state.card?.visible === true && state.card.via === "tap")
 
   const pauseFor = (ms: number) => {
     pausedUntil = Math.max(pausedUntil, now() + ms)
@@ -82,26 +78,10 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
     set({ target: null, card: state.card && { ...state.card, visible: false } })
   }
 
-  const track = (at: Point, t: number) => {
-    if (last) moves.push({ t, length: Math.hypot(at.x - last.x, at.y - last.y) })
-    else trackedSince = t
-    last = at
-    moves = moves.filter(m => m.t > t - options.speedWindowMs)
-  }
+  const calm = ({ moves }: Trail, factor: number, t: number) =>
+    calmDelay(moves, t, options.speedWindowMs, (options.openSpeedPxPerS * factor * options.speedWindowMs) / 1000)
 
-  const calmDelay = (factor: number, t: number) => {
-    const limit = (options.openSpeedPxPerS * factor * options.speedWindowMs) / 1000
-    let travelled = moves.reduce((sum, m) => sum + m.length, 0)
-    let calmAt = t
-    for (const m of moves) {
-      if (travelled <= limit) break
-      travelled -= m.length
-      calmAt = m.t + options.speedWindowMs
-    }
-    return calmAt - t
-  }
-
-  const openDelay = (t: number) => Math.max(calmDelay(1, t), trackedSince + options.speedWindowMs - t)
+  const openDelay = (trail: Trail, t: number) => Math.max(calm(trail, 1, t), trail.since + options.speedWindowMs - t)
 
   const release = () => {
     if (state.target === null) return
@@ -110,37 +90,37 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
     if (state.card?.visible) timer = setTimeout(hide, options.holdMs)
   }
 
-  const follow = (hit: Hit, t: number) => {
+  const follow = (hit: Hit, trail: Trail, t: number) => {
     const { id } = hit
-    const visible = state.card?.visible === true
-    if (visible && state.card?.id === id) {
+    const shown = state.card?.visible === true ? state.card : null
+    if (shown?.id === id) {
       if (state.target === id) return
       clearTimeout(timer)
-      set({ target: id, card: state.card })
+      set({ target: id, card: shown })
       return
     }
-    if ((visible ? calmDelay(FOLLOW_SPEED_FACTOR, t) : openDelay(t)) <= 0) {
+    if ((shown ? calm(trail, FOLLOW_SPEED_FACTOR, t) : openDelay(trail, t)) <= 0) {
       clearTimeout(timer)
       set({ target: id, card: { ...hit, visible: true, via: "hover" } })
       return
     }
-    if (visible || state.target !== id) set({ target: id, card: state.card && { ...state.card, visible: false } })
-    showLater(hit, openDelay(t))
+    if (shown || state.target !== id) set({ target: id, card: state.card && { ...state.card, visible: false } })
+    showLater(hit, openDelay(trail, t))
   }
 
   return {
     hover(at, hit) {
       const t = now()
-      track(at, t)
+      const trail = extend(pointer, at, t, options.speedWindowMs)
+      pointer = trail
       if (blocked()) return
       if (hit !== null && hit.id === dismissed) return
       dismissed = null
       if (hit === null) release()
-      else follow(hit, t)
+      else follow(hit, trail, t)
     },
     leave() {
-      moves = []
-      last = null
+      pointer = null
       if (blocked()) return
       dismissed = null
       release()
@@ -178,8 +158,4 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
     },
     get: () => state,
   }
-}
-
-export function usePreview(store: PreviewStore): PreviewState {
-  return useSyncExternalStore(store.subscribe, store.get)
 }

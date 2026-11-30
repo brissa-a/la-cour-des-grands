@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { deputyId } from "../data/deputyId.ts"
-import type { Opens } from "./PreviewCard.tsx"
 import type { Card, Via } from "./previewStore.ts"
 import { wideTap } from "./tap.ts"
 
@@ -12,13 +11,6 @@ const card = (id: typeof A.id, via: Via): Card => ({ id, geometry: null, visible
 export const impossibleCards: readonly Card[] = [
   // @ts-expect-error a card says whether a finger or the pointer brought it
   { id: A.id, geometry: null, visible: true },
-]
-
-export const impossibleOpenings: readonly Opens[] = [
-  // @ts-expect-error a card that opens the deputy sheet steps to the neighbours
-  { kind: "panel" },
-  // @ts-expect-error the embed's card opens the full site and has no neighbours to step to
-  { kind: "site", onStep: () => {} },
 ]
 
 test("a mouse click opens the deputy's sheet at once, and a click beside every dot closes it, whatever card is shown", () => {

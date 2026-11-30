@@ -4,20 +4,16 @@ import type { StageInput } from "../embed/chrome.ts"
 import type { Scene } from "../forms/form.ts"
 import type { Places } from "../forms/registry.ts"
 import type { Point } from "../preview/placement.ts"
-import { usePreview, type Geometry, type Hit, type PreviewStore } from "../preview/previewStore.ts"
+import { type Geometry, type Hit, type PreviewStore } from "../preview/previewStore.ts"
+import { usePreview } from "../preview/usePreview.ts"
 import { HubCaption, Marks } from "./Marks.tsx"
 import { dotMotion, motionOf, transitionOf, waveFor, type Motion, type MotionPreference, type Wave } from "./staging.ts"
 import { FixedSvg } from "./FixedSvg.tsx"
+import { DOT_SCALE, FOCUS_SCALE, locate, projection, RING_STROKE } from "./projection.ts"
 import { PanZoomSvg, type PointerHandlers, type ZoomInput } from "./PanZoomSvg.tsx"
-
-// Chrome skips repainting SVG elements whose CSS transform transitions use coordinates around ±1.
-const DOT_SCALE = 100
 
 const SNAP_MIN_PX = 10
 const HYSTERESIS_PX = 3
-const RING_PX = 2
-const RING_STROKE = 0.4
-const FOCUS_SCALE = 1.35
 // From the mockups: a hollow dot is a ring as wide as a filled one, stroked at about a third of its radius.
 const HOLLOW_STROKE = 0.36
 const LAYOUT_PAUSE_MS = 1400
@@ -95,27 +91,14 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
     return () => observer.disconnect()
   }, [store])
 
-  const projection = () => {
+  const onScreen = () => {
     const ctm = dotsRef.current?.getScreenCTM()
     const box = dotsRef.current?.ownerSVGElement?.getBoundingClientRect()
-    if (!ctm || !box) return null
-    const scale = Math.hypot(ctm.a, ctm.b)
-    const toScreen = ({ x, y }: Point): Point => {
-      const lx = x * DOT_SCALE
-      const ly = y * DOT_SCALE
-      return { x: ctm.a * lx + ctm.c * ly + ctm.e, y: ctm.b * lx + ctm.d * ly + ctm.f }
-    }
-    const geometryAt = (point: Point): Geometry => ({
-      anchor: { ...toScreen(point), radius: (radius * DOT_SCALE * FOCUS_SCALE + RING_STROKE / 2) * scale + RING_PX },
-      dots: () => placed.map(p => toScreen(p.point)),
-      dotRadius: radius * DOT_SCALE * scale,
-      card: scene.card,
-    })
-    return { ctm, box, scale, toScreen, geometryAt }
+    return ctm && box ? { ctm, box, ...projection(ctm, radius, scene.card, placed) } : null
   }
 
   const hitAt = (clientX: number, clientY: number): Hit | null => {
-    const projected = projection()
+    const projected = onScreen()
     if (!projected) return null
     const { ctm, box, scale, toScreen, geometryAt } = projected
     const dotRadius = radius * DOT_SCALE * scale
@@ -145,10 +128,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
   }
 
   useEffect(() => {
-    locator.current = id => {
-      const p = placedById.get(id)
-      return p ? (projection()?.geometryAt(p.point) ?? null) : null
-    }
+    locator.current = id => locate(placedById, onScreen(), id)
     return () => {
       locator.current = null
     }

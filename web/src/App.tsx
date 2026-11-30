@@ -52,6 +52,7 @@ import { step, type Direction } from "./preview/neighbours.ts"
 import { PreviewCard } from "./preview/PreviewCard.tsx"
 import type { Point, Rect } from "./preview/placement.ts"
 import { cardShown, createPreviewStore, type Hit } from "./preview/previewStore.ts"
+import { stepCard } from "./preview/stepCard.ts"
 import { wideTap } from "./preview/tap.ts"
 import { DeputyPanel } from "./profile/DeputyPanel.tsx"
 import { longDate } from "./profile/format.ts"
@@ -400,15 +401,18 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     if (next) preview.show(next, null)
   }
 
-  const stepCard = (direction: Direction) => {
+  const stepPreview = (direction: Direction) => {
     const from = preview.get().card?.id
-    const next = from && step(staged.scene.lines, from, direction, selected)
-    if (!next) return
-    const before = locator.current?.(next) ?? null
-    const over = overStage()
-    const shift = before && over && stepReveal(zoomedIn, before.anchor, over.stage, over.fixed)
-    if (shift) zoomControl.current?.slide(shift)
-    preview.show(next, shift ? (locator.current?.(next) ?? null) : before)
+    if (from === undefined) return
+    stepCard(staged.scene.lines, from, selected, direction, {
+      locate: id => locator.current?.(id) ?? null,
+      reveal: dot => {
+        const over = overStage()
+        return over && stepReveal(zoomedIn, dot, over.stage, over.fixed)
+      },
+      slide: by => zoomControl.current?.slide(by),
+      show: preview.show,
+    })
   }
 
   const highlighted = useMemo(() => highlightOf(searchResults, hovered, legendLit), [searchResults, hovered, legendLit])
@@ -544,7 +548,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       layoutGlyph={layoutGlyph}
       selected={selected}
       hint={chrome.kind === "clean" || hint}
-      opens={chrome.kind === "clean" ? { kind: "site" } : { kind: "panel", onStep: stepCard }}
+      opens={chrome.kind === "clean" ? { kind: "site" } : { kind: "panel", onStep: stepPreview }}
       onOpen={openDeputy}
     />
   )

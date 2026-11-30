@@ -10,3 +10,7 @@ export function step<Id>(lines: readonly (readonly Id[])[], id: Id, direction: D
   }
   return null
 }
+
+export function stepAcross<Id>(lines: readonly (readonly Id[])[], id: Id, direction: Direction, passed: Id | null): Id | null {
+  return step([lines.flat()], id, direction, passed)
+}

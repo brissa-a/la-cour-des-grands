@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import type { DeputyId } from "../data/assembly.ts"
 import type { Paint } from "../paint/paint.ts"
 import { keepInStage } from "./placePopups.ts"
-import { cardShown, usePreview, type PreviewStore } from "../preview/previewStore.ts"
+import { cardShown, type PreviewStore } from "../preview/previewStore.ts"
+import { usePreview } from "../preview/usePreview.ts"
 import { numberFormat } from "../profile/format.ts"
 import { DARK, keyOfDeputy, litKey, membersLit, pressedOn, rampAt, rampMark, UNVOICED, type LegendValue, type Light, type RampLegend, type SideLegend as Model } from "./sideLegend.ts"
 

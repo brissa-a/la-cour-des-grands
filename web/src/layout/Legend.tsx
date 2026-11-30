@@ -1,7 +1,8 @@
 import type { DeputyId } from "../data/assembly.ts"
 import { captureExcerpt } from "../embed/legendExcerpt.ts"
 import type { Legend as LegendData, Paint } from "../paint/paint.ts"
-import { cardShown, usePreview, type PreviewStore } from "../preview/previewStore.ts"
+import { cardShown, type PreviewStore } from "../preview/previewStore.ts"
+import { usePreview } from "../preview/usePreview.ts"
 import { numberFormat } from "../profile/format.ts"
 
 type Props = {

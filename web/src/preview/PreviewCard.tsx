@@ -6,21 +6,15 @@ import { GlyphIcon } from "../glyph/GlyphIcon.tsx"
 import { constituencyShort } from "../profile/format.ts"
 import { Portrait } from "../profile/Portrait.tsx"
 import type { Line } from "../sources/shapes.ts"
+import { cardOffer, type Opens } from "./cardOffer.ts"
 import type { ColorLine } from "./lines.ts"
-import type { Direction } from "./neighbours.ts"
 import { placeAbove, placeBeside, type Placement, type PlacementInput, type Rect, type Side } from "./placement.ts"
-import { cardShown, usePreview, type PreviewStore } from "./previewStore.ts"
+import { cardShown, type PreviewStore } from "./previewStore.ts"
+import { usePreview } from "./usePreview.ts"
 
 const MARGIN = 8
 
 const PLACERS: Readonly<Record<CardPolicy, (input: PlacementInput) => Placement>> = { beside: placeBeside, above: placeAbove }
-
-export type Opens = { readonly kind: "panel"; readonly onStep: (direction: Direction) => void } | { readonly kind: "site" }
-
-const OPEN_TEXTS: Readonly<Record<Opens["kind"], { readonly hint: string; readonly button: string }>> = {
-  panel: { hint: "Cliquer pour ouvrir la fiche", button: "Voir la fiche ›" },
-  site: { hint: "Cliquer pour voir sa fiche sur le site ↗", button: "Voir sa fiche sur le site ↗" },
-}
 
 export type CardLines = { readonly color: ColorLine | null; readonly layout: Line | null }
 
@@ -68,8 +62,9 @@ export function PreviewCard({ store, people, lines, layoutGlyph, selected, hint,
     element.style.setProperty("--leader", `${placement.leader}px`)
   }, [card, visible, geometry, lines, hint])
 
-  if (!deputy) return null
+  if (!card || !deputy) return null
   const { color: colorLine, layout: layoutLine } = lines(deputy.id)
+  const offer = cardOffer(card.via, hint, opens)
 
   return (
     <div
@@ -111,23 +106,23 @@ export function PreviewCard({ store, people, lines, layoutGlyph, selected, hint,
               </span>
             </span>
           )}
-          {hint && !tapped && <span className="preview-hint">{OPEN_TEXTS[opens.kind].hint}</span>}
+          {offer?.kind === "hint" && <span className="preview-hint">{offer.text}</span>}
         </div>
       </div>
-      {tapped && opens.kind === "site" && (
+      {offer?.kind === "site" && (
         <button type="button" className="preview-open" onClick={() => onOpen(deputy.id)}>
-          {OPEN_TEXTS.site.button}
+          {offer.text}
         </button>
       )}
-      {tapped && opens.kind === "panel" && (
+      {offer?.kind === "steps" && (
         <div className="preview-steps">
-          <button type="button" className="preview-step" aria-label="Député voisin à gauche" onClick={() => opens.onStep("left")}>
+          <button type="button" className="preview-step" aria-label="Député voisin à gauche" onClick={() => offer.onStep("left")}>
             ‹
           </button>
           <button type="button" className="preview-step-open" onClick={() => onOpen(deputy.id)}>
-            {OPEN_TEXTS.panel.button}
+            {offer.text}
           </button>
-          <button type="button" className="preview-step" aria-label="Député voisin à droite" onClick={() => opens.onStep("right")}>
+          <button type="button" className="preview-step" aria-label="Député voisin à droite" onClick={() => offer.onStep("right")}>
             ›
           </button>
         </div>
