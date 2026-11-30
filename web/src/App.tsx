@@ -10,8 +10,7 @@ import type { ColorableFeature } from "./data/features.ts"
 import type { ReadText } from "./data/source.ts"
 import { viewBoxAttribute } from "./data/viewBox.ts"
 import { fullSiteUrl, legendShown, stageClearance, stageInput, type Chrome } from "./embed/chrome.ts"
-import { EmbedButton } from "./embed/EmbedButton.tsx"
-import { embedCode, embedTitle } from "./embed/snippet.ts"
+import { embedCode, embedTitle, SITE } from "./embed/snippet.ts"
 import type { Order, Screen } from "./forms/form.ts"
 import { mapRatio } from "./forms/map.ts"
 import { arrange, FORMS, picksOf } from "./forms/registry.ts"
@@ -37,15 +36,14 @@ import { colorWith, type Colored } from "./paint/registry.ts"
 import { flagSettings, isSettingsShortcut, settingsFlagged, type FlagStorage } from "./config/access.ts"
 import { ConfigButton, ConfigPanel } from "./config/ConfigPanel.tsx"
 import { useConfig } from "./config/useConfig.ts"
-import { PhoneDock } from "./panel/PhoneDock.tsx"
-import { phraseOf } from "./panel/phrase.ts"
+import { PhoneBottom } from "./panel/PhoneBottom.tsx"
+import { PhoneSheet } from "./panel/PhoneSheet.tsx"
+import { phraseOf, phraseText } from "./panel/phrase.ts"
 import { PhraseBar } from "./panel/PhraseBar.tsx"
-import { chosenOf, drawnOn, panelRows, type Offer } from "./panel/rows.ts"
+import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
 import { besideSheet, CROWDED, toggled, unfolded, type Side, type SideChange } from "./panel/side.ts"
-import { useSheet } from "./panel/useSheet.ts"
 import { VotesPanel } from "./panel/VotesPanel.tsx"
-import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, type Press, type ViewState } from "./panel/viewState.ts"
-import { composition } from "./panel/summary.ts"
+import { chosenVote, cleared, initialState, opted, pendingIntent, picked, type ViewState } from "./panel/viewState.ts"
 import { askNote, voteBoxOf } from "./panel/voteBox.ts"
 import { undrawnNotes } from "./panel/voteTexts.ts"
 import { hasOpenedPanel, rememberPanelOpened } from "./preview/firstUse.ts"
@@ -55,12 +53,13 @@ import { PreviewCard } from "./preview/PreviewCard.tsx"
 import type { Point, Rect } from "./preview/placement.ts"
 import { cardShown, createPreviewStore, type Hit } from "./preview/previewStore.ts"
 import { stepCard } from "./preview/stepCard.ts"
-import { wideTap } from "./preview/tap.ts"
+import { phoneTap, wideTap } from "./preview/tap.ts"
 import { DeputyPanel } from "./profile/DeputyPanel.tsx"
 import { longDate } from "./profile/format.ts"
 import { shownSeat } from "./profile/seat.ts"
 import type { SearchPlace } from "./search/place.ts"
 import { Search } from "./search/Search.tsx"
+import { ShareButton } from "./copy/ShareButton.tsx"
 import { Footer } from "./Footer.tsx"
 import { voteParts } from "./sources/parts.ts"
 import { readingOf } from "./sources/read.ts"
@@ -108,7 +107,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const [panel, setPanel] = useState(() => initialState(initial))
   const narrow = useMediaQuery(PHONE)
   const screen: Screen = narrow ? "phone" : "desktop"
-  const view = useMemo(() => drawnOn(panel.view, screen), [panel.view, screen])
+  const view = panel.view
   const fallbackColor = panel.fallback
   const remembered = chosenVote(panel)
   const pending = pendingIntent(panel)
@@ -173,7 +172,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const room = { sheetOpen, crowded }
   const [side, setSide] = useState<Side>(() => besideSheet("open", room))
   const [voteAsk, setVoteAsk] = useState(0)
-  const [viewSheet, onViewSheet] = useSheet()
+  const [sheetUp, setSheetUp] = useState(false)
   const svgRef = useRef<SVGSVGElement>(null)
   const phraseRef = useRef<HTMLDivElement>(null)
   const legendRef = useRef<HTMLDivElement>(null)
@@ -228,7 +227,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
       if (isPanelHistoryEntry(history.state)) history.replaceState(null, "")
       if (readParam("deputy") !== null && selected === null) writeParam("deputy", null)
     }
-    writeUrl(drawnOn(initial.view, screen))
+    writeUrl(initial.view)
   }, [])
 
   useEffect(() => {
@@ -240,13 +239,13 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   useEffect(() => setSide(current => besideSheet(current, { sheetOpen, crowded })), [sheetOpen, crowded])
 
   useEffect(() => {
-    if (sheetOpen || !phone) onViewSheet({ kind: "close" })
-  }, [sheetOpen, phone, onViewSheet])
+    if (sheetOpen || !phone) setSheetUp(false)
+  }, [sheetOpen, phone])
 
   const update = (next: ViewState) => {
     setVoteMissing(false)
     setPanel(next)
-    writeUrl(drawnOn(next.view, screen))
+    writeUrl(next.view)
   }
 
   const open = (id: DeputyId) => {
@@ -287,15 +286,12 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     setSelected(null)
   }
 
-  const pickVote = (vote: Vote) => update(picked(panel, vote.id))
+  const pickVote = (vote: Vote) => {
+    update(picked(panel, vote.id))
+    setSheetUp(false)
+  }
 
   const clearVote = () => update(cleared(panel))
-
-  const pressOffer = (offer: Offer): Press => {
-    const { state, press } = pressed(panel, offer)
-    update(state)
-    return press
-  }
 
   const changeSide = ({ side, closesSheet }: SideChange) => {
     if (closesSheet) {
@@ -312,7 +308,8 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     const { state, asksVote } = opted(panel, offer)
     update(state)
     if (!asksVote) return
-    changeSide(unfolded(room))
+    if (phone) setSheetUp(true)
+    else changeSide(unfolded(room))
     setVoteAsk(ask => ask + 1)
   }
 
@@ -381,7 +378,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return
       if (e.target instanceof HTMLInputElement && e.target.type === "search") return
-      if (viewSheet.kind !== "closed") onViewSheet({ kind: "close" })
+      if (sheetUp) setSheetUp(false)
       else if (!phone && cardShown(preview.get().card, selected)) preview.dismiss()
       else close()
     }
@@ -390,23 +387,16 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   })
 
   const onTap = (hit: Hit | null, pointerType: string) => {
-    if (phone) {
-      onViewSheet({ kind: "close" })
-      if (!hit) close()
-      else {
-        preview.show(hit.id, null)
-        if (selected !== null) open(hit.id)
-      }
-      return
-    }
     const { card } = preview.get()
-    const outcome = wideTap(hit, pointerType, cardShown(card, selected) ? card : null)
+    if (phone) setSheetUp(false)
+    const outcome = phone ? phoneTap(hit, card, selected) : wideTap(hit, pointerType, cardShown(card, selected) ? card : null)
     switch (outcome.kind) {
       case "open":
+        if (phone) preview.show(outcome.id, null)
         openDeputy(outcome.id)
         break
       case "peek":
-        preview.show(outcome.hit.id, outcome.hit.geometry)
+        preview.show(outcome.hit.id, phone ? null : outcome.hit.geometry)
         break
       case "dismiss":
         preview.dismiss()
@@ -468,8 +458,8 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     [drawn, panelValues, vote, seats, places],
   )
   const rows = useMemo(
-    () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount, screen, positions }),
-    [features, panelRead, chosen, voteCount, screen, positions],
+    () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount, positions }),
+    [features, panelRead, chosen, voteCount, positions],
   )
   const voteDate = keptVote !== null && keptVote.vote.id === remembered ? keptVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
@@ -491,32 +481,28 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const outcome = chrome.kind === "capture" && voteView.status === "ready" ? voteView.labels.result[voteView.read.vote.result] : null
   const layoutGlyph = FORMS[staged.arrangement?.form ?? HEMICYCLE.form].glyph
   const folded = side !== "open"
-  const searchingVote = phone && viewSheet.kind === "searching"
-  const classes = ["app", selected && "panel-open", !phone && folded && "side-folded", phone && viewSheet.kind !== "closed" && "sheet-open"].filter(Boolean).join(" ")
+  const classes = ["app", selected && "panel-open", !phone && folded && "side-folded"].filter(Boolean).join(" ")
   const openSheet = selected !== null && panelDeputy ? { name: `${panelDeputy.first_name} ${panelDeputy.last_name}`, onClose: close } : null
-  const pastComposition = vote && pastSitting ? composition(vote.vote.date, pastSitting.emptySeats.length) : null
-  const voteHeader = (docked: boolean) =>
-    voteView.status !== "none" && (
+  const voteHeader = voteView.status !== "none" && (
       <VoteHeader
         view={voteView}
         undrawn={pastSitting ? undrawnNotes(pastSitting.unplaced) : []}
         legend={colorsVote}
-        docked={docked}
+        docked={false}
         store={preview}
         selected={selected}
         onHover={hoverPosition}
       />
     )
   const viewEmbedCode = () => embedCode(location.href, urlParams(view, showPhotos), embedTitle(view, chosen))
-  const photosAndConfig = (
-    <div className="control-row">
-      <label className="control">
-        <input type="checkbox" checked={showPhotos} onChange={togglePhotos} /> Afficher les photos
-      </label>
-      <EmbedButton code={viewEmbedCode} place="sheet" />
-      <ConfigButton open={configOpen} onToggle={toggleConfig} />
-    </div>
-  )
+  const shareTarget = () => ({
+    title: SITE,
+    text: phraseText(phraseOf({ view, rows, pending: null, vote: remembered === null ? null : { date: voteDate } })),
+    url: fullSiteUrl(location.href, urlParams(view, showPhotos), null),
+  })
+  const chosenBox = voteBoxOf({ view, kept: keptVoteView, missing: voteMissing, sitting: keptSitting })
+  const footer = <Footer generated={assembly.catalog.generated} settings={settingsShown && <ConfigButton open={configOpen} onToggle={toggleConfig} />} />
+  const phraseBar = <PhraseBar phrase={phrase} onPick={pickInPhrase} />
   const search = (place: SearchPlace) => (
     <Search
       assembly={assembly}
@@ -606,7 +592,9 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
 
   return (
     <div className={classes}>
-      {!phone && (
+      {phone ? (
+        <div className="phone-phrase">{phraseBar}</div>
+      ) : (
         <VotesPanel
           folded={folded}
           index={votes.index}
@@ -614,84 +602,86 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
           voteCount={voteCount}
           chosen={remembered}
           kept={keptVote?.vote ?? null}
-          box={voteBoxOf({ view, kept: keptVoteView, missing: voteMissing, sitting: keptSitting })}
+          box={chosenBox}
           asking={askNote(pending)}
           ask={voteAsk}
-          footer={<Footer generated={assembly.catalog.generated} settings={settingsShown && <ConfigButton open={configOpen} onToggle={toggleConfig} />} />}
+          footer={footer}
           onPick={pickVote}
           onDrop={clearVote}
           onRetry={retryVote}
           onFold={toggleSide}
         />
       )}
-      <main className="stage" inert={searchingVote}>
+      <main className="stage">
         {stage}
+        <FigureControls
+          controlsRef={controlsRef}
+          help={hint && selected === null ? (touchOnly || phone ? "touch" : "mouse") : null}
+          zoomedIn={zoomedIn}
+          photos={showPhotos}
+          embedCode={phone ? null : viewEmbedCode}
+          onPhotos={togglePhotos}
+          onZoom={zoomBy}
+          onWhole={() => zoomControl.current?.whole(figureCenter())}
+        />
         {!phone && (
-          <>
-            <FigureControls
-              controlsRef={controlsRef}
-              help={hint && selected === null ? (touchOnly ? "touch" : "mouse") : null}
-              zoomedIn={zoomedIn}
-              photos={showPhotos}
-              embedCode={viewEmbedCode}
-              onPhotos={togglePhotos}
-              onZoom={zoomBy}
-              onWhole={() => zoomControl.current?.whole(figureCenter())}
-            />
-            <div className="block-texts">
-              <div className="block-zoom" ref={textsRef} onFocus={revealFocused}>
-                <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width, scale: `${block.scale}` } : UNPLACED}>
-                  <div ref={phraseRef}>
-                    <PhraseBar phrase={phrase} onPick={pickInPhrase} />
-                  </div>
-                </div>
-                <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top, scale: `${block.scale}` } : UNPLACED}>
-                  <div ref={legendRef}>
-                    {sideLegend && (
-                      <SideLegend
-                        key={`${sourceKey(colored.reading.source)} ${vote?.vote.id ?? ""}`}
-                        legend={sideLegend}
-                        colorOf={colored.paint.colorOf}
-                        store={preview}
-                        selected={ringed}
-                        onLight={setLegendLit}
-                      />
-                    )}
-                  </div>
+          <div className="block-texts">
+            <div className="block-zoom" ref={textsRef} onFocus={revealFocused}>
+              <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width, scale: `${block.scale}` } : UNPLACED}>
+                <div ref={phraseRef}>{phraseBar}</div>
+              </div>
+              <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top, scale: `${block.scale}` } : UNPLACED}>
+                <div ref={legendRef}>
+                  {sideLegend && (
+                    <SideLegend
+                      key={`${sourceKey(colored.reading.source)} ${vote?.vote.id ?? ""}`}
+                      legend={sideLegend}
+                      colorOf={colored.paint.colorOf}
+                      store={preview}
+                      selected={ringed}
+                      onLight={setLegendLit}
+                    />
+                  )}
                 </div>
               </div>
             </div>
-          </>
+          </div>
         )}
         <div className="stage-bottom" data-overlay="">
-          {phone && voteHeader(false)}
+          {phone && voteHeader}
           {phone && legend}
         </div>
       </main>
       {phone ? (
-        <PhoneDock
-          view={view}
-          rows={rows}
-          chosen={chosen}
-          pending={pending}
-          sheet={viewSheet}
-          composition={pastComposition}
-          read={panelRead}
-          voteDetails={voteHeader(true)}
-          bottom={photosAndConfig}
-          finder={finder}
-          voteCount={voteCount}
+        <PhoneBottom
+          sheetUp={sheetUp}
           store={preview}
           people={sitting.byId}
           readerLine={readerLine}
-          onSheet={onViewSheet}
-          onPress={pressOffer}
-          onPickVote={pickVote}
-          onClearVote={clearVote}
-          onOpenDeputy={open}
+          onOpen={open}
           onStep={stepFrom}
+          sheet={
+            <PhoneSheet
+              up={sheetUp}
+              index={votes.index}
+              chosen={remembered}
+              kept={keptVote?.vote ?? null}
+              box={chosenBox}
+              asking={askNote(pending)}
+              ask={voteAsk}
+              search={search({ kind: "phone" })}
+              share={<ShareButton target={shareTarget} />}
+              footer={footer}
+              onUp={setSheetUp}
+              onPick={pickVote}
+              onDrop={clearVote}
+              onRetry={retryVote}
+            />
+          }
         />
-      ) : card}
+      ) : (
+        card
+      )}
       {configOpen && <ConfigPanel onClose={closeConfig} />}
       {panelDeputy && (
         <DeputyPanel
@@ -710,7 +700,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
           onClose={close}
         />
       )}
-      {phone ? search({ kind: "phone", inert: searchingVote }) : search({ kind: "floating", sheet: openSheet })}
+      {!phone && search({ kind: "floating", sheet: openSheet })}
     </div>
   )
 }

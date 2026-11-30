@@ -92,3 +92,7 @@ function wordsOf(source: Exclude<Source, Positional>, vote: PhraseVote | null): 
     }
   }
 }
+
+export function phraseText({ layout, rank, color }: Phrase): string {
+  return `Les députés ${layout.word}, rangés ${rank.kind === "menu" ? "par " : ""}${rank.word}, colorés selon ${color.word}.`
+}

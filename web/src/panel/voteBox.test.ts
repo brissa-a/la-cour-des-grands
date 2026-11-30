@@ -5,7 +5,7 @@ import type { ReadVote } from "../votes/sources.ts"
 import type { ReadyVote } from "../votes/useVoteView.ts"
 import type { VoteLabels } from "../votes/votes.ts"
 import { DEFAULT_VIEW, GROUP_COLOR, HEMICYCLE, readVoteOf, SCRUTIN, SEATS, VOTE_COLUMNS } from "./fixtures.test.ts"
-import { askNote, boxTitle, tallyText, voteBoxOf } from "./voteBox.ts"
+import { askNote, boxTitle, handleLabel, tallyText, voteBoxOf } from "./voteBox.ts"
 
 const LABELS: VoteLabels = {
   kind: { ordinary: "Scrutin ordinaire", solemn: "Scrutin solennel", censure_motion: "Motion de censure" },
@@ -93,4 +93,14 @@ test("a vote asked by the colour says each point will take its deputy's vote, on
   assert.equal(askNote({ channel: "color", choice: VOTE_COLOR }), "Choisissez un vote : chaque point prendra la couleur du vote de son député.")
   assert.equal(askNote({ channel: "layout", choice: VOTE_COLUMNS }), "Choisissez un vote : les députés seront rangés selon leur vote.")
   assert.equal(askNote(null), null)
+})
+
+test("the phone's sheet is handled by « Les votes », the vote it keeps, shown or not, or what holds its positions back", () => {
+  const box = (view: View, kept: Parameters<typeof voteBoxOf>[0]["kept"]) => handleLabel(voteBoxOf({ view, kept, missing: false, sitting: null }))
+  assert.equal(box(DEFAULT_VIEW, { status: "none" }), "Les votes")
+  assert.equal(handleLabel(voteBoxOf({ view: DEFAULT_VIEW, kept: { status: "none" }, missing: true, sitting: null })), "Les votes")
+  assert.equal(box(COLORED, ready(titled("motion de censure déposée par Mme Panot."))), "Vote : Motion de censure déposée par Mme Panot")
+  assert.equal(box(KEPT, ready(titled("motion de censure déposée par Mme Panot."))), "Vote : Motion de censure déposée par Mme Panot")
+  assert.equal(box(COLORED, { status: "loading", previous: null }), "Chargement des positions du vote…")
+  assert.equal(box(COLORED, { status: "failed" }), "Les positions du vote n'ont pas pu être chargées.")
 })

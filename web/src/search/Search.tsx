@@ -184,50 +184,42 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
 
   const floating = place.kind === "floating"
   const button = fieldButton(place, query)
-  const field = (
-    <input
-      ref={input}
-      {...(floating ? {} : { "data-overlay": "" })}
-      type="search"
-      autoComplete="off"
-      placeholder={placeholderOf(place.kind, lookupSources !== null)}
-      aria-label={searchLabel(place.kind, lookupSources !== null)}
-      value={query}
-      onChange={e => setQuery(e.target.value)}
-      onFocus={onFocus}
-    />
-  )
-  const shown = resultsShown(place.kind, open, query)
-  const classes = floating ? ["search floating", place.sheet && "joined", shown && "open"].filter(Boolean).join(" ") : "search panel"
+  const shown = resultsShown(open, query)
+  const classes = [floating ? "search floating" : "search in-sheet", floating && place.sheet && "joined", shown && "open"].filter(Boolean).join(" ")
 
   return (
-    <div className={classes} ref={wrapper} data-obstacle="" {...(floating ? { role: "search" } : { inert: place.inert })} {...(aboveStage(place) ? { "data-above-stage": "" } : {})}>
-      {floating ? (
-        <div className="search-field">
-          <SearchIcon />
-          {field}
-          {button?.kind === "clear" && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Effacer la recherche"
-              onClick={() => {
-                setQuery("")
-                input.current?.focus()
-              }}
-            >
-              <CloseIcon size={20} />
-            </button>
-          )}
-          {button?.kind === "close" && (
-            <button type="button" className="icon-button" aria-label={button.label} title="Fermer la fiche" onClick={button.onClose}>
-              <CloseIcon size={20} />
-            </button>
-          )}
-        </div>
-      ) : (
-        field
-      )}
+    <div className={classes} ref={wrapper} data-obstacle="" role="search" {...(aboveStage(place) ? { "data-above-stage": "" } : {})}>
+      <div className="search-field">
+        <SearchIcon />
+        <input
+          ref={input}
+          type="search"
+          autoComplete="off"
+          placeholder={placeholderOf(place.kind, lookupSources !== null)}
+          aria-label={searchLabel(place.kind, lookupSources !== null)}
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          onFocus={onFocus}
+        />
+        {button?.kind === "clear" && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Effacer la recherche"
+            onClick={() => {
+              setQuery("")
+              input.current?.focus()
+            }}
+          >
+            <CloseIcon size={20} />
+          </button>
+        )}
+        {button?.kind === "close" && (
+          <button type="button" className="icon-button" aria-label={button.label} title="Fermer la fiche" onClick={button.onClose}>
+            <CloseIcon size={20} />
+          </button>
+        )}
+      </div>
       {shown && (
         <div className="search-results">
           {communesState === "loading" && <p className="search-status">Chargement des communes…</p>}

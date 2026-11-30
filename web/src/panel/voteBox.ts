@@ -87,3 +87,14 @@ export function tallyText(kind: VoteKind, tally: Tally): string {
 export function askNote(pending: Intent | null): string | null {
   return pending === null ? null : ASKS[pending.channel]
 }
+
+export function handleLabel(box: VoteBox): string {
+  switch (box.kind) {
+    case "empty":
+      return "Les votes"
+    case "waiting":
+      return box.text
+    case "vote":
+      return `Vote : ${box.title}`
+  }
+}

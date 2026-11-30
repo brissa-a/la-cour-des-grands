@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { shortDate } from "../profile/format.ts"
 import { Highlight } from "../search/Highlight.tsx"
-import { useLoaded, useVoteFinder, useVoteResults } from "../votes/useVoteFinder.ts"
+import { useLoaded, useVoteFinder, useVoteResults, type Loaded } from "../votes/useVoteFinder.ts"
 import type { VoteId } from "../votes/voteId.ts"
 import { latestMajors, type VoteFinder, type VoteMatch } from "../votes/voteSearch.ts"
 import { voteTitle, type Vote, type VoteIndex, type VoteLabels } from "../votes/votes.ts"
@@ -32,20 +32,14 @@ type FocusAfterFold = "pill" | "panel"
 
 export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box, asking, ask, footer, onPick, onDrop, onRetry, onFold }: Props) {
   const [query, setQuery] = useState("")
-  const { state: list, load: loadList } = useLoaded(index)
+  const lists = useVoteLists(index, kept)
   const { state, load } = useVoteFinder(finder)
   const results = useVoteResults(state, query)
-  const majors = useMemo(() => (list.status === "ready" ? latestMajors(list.value.votes) : []), [list])
-  const [found, setFound] = useState<readonly Vote[]>([])
   const panel = useRef<HTMLElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const pill = useRef<HTMLButtonElement>(null)
   const foldButton = useRef<HTMLButtonElement>(null)
   const focusAfterFold = useRef<FocusAfterFold | null>(null)
-
-  useEffect(loadList, [])
-
-  useEffect(() => setFound(current => withFound(current, kept)), [kept])
 
   const focusSearch = () => {
     panel.current?.scrollTo({ top: 0 })
@@ -79,10 +73,9 @@ export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box
 
   const searched = query.trim() !== ""
   const status = searchStatus(state.status, query, results.length)
-  const catalog = list.status === "ready" ? list.value : null
-  const labels = catalog?.labels ?? null
+  const labels = labelsOf(lists)
   const loadSearch = () => {
-    loadList()
+    lists.load()
     load()
   }
 
@@ -162,42 +155,72 @@ export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box
         </div>
         <ChosenVote box={box} onDrop={onDrop} onRetry={onRetry} onChoose={focusSearch} />
         {asking && <p className="votes-ask">{asking}</p>}
-        {labels && found.length > 0 && (
-          <section className="votes-list" aria-labelledby="votes-found-title">
-            <h2 className="votes-eyebrow" id="votes-found-title">
-              Déjà trouvés
-            </h2>
-            <div className="votes-rows">
-              {found.map(vote => (
-                <VoteRow key={vote.id} vote={vote} labels={labels} chosen={vote.id === chosen} tag={`Trouvé · n° ${vote.number}`} onPick={onPick} />
-              ))}
-            </div>
-          </section>
-        )}
-        <section className="votes-list" aria-labelledby="votes-list-title">
-          <h2 className="votes-eyebrow" id="votes-list-title">
-            Grands votes
-          </h2>
-          {list.status === "ready" && <p className="votes-meta">{listNote(majors.length)}</p>}
-          {list.status === "loading" && <p className="votes-meta">Chargement des votes…</p>}
-          {list.status === "failed" && (
-            <p className="votes-meta">
-              Les votes n'ont pas pu être chargés.{" "}
-              <button type="button" className="link-button" onClick={loadList}>
-                Réessayer
-              </button>
-            </p>
-          )}
-          {labels && (
-            <div className="votes-rows">
-              {majors.map(vote => (
-                <VoteRow key={vote.id} vote={vote} labels={labels} chosen={vote.id === chosen} tag={null} onPick={onPick} />
-              ))}
-            </div>
-          )}
-        </section>
+        <VoteLists lists={lists} chosen={chosen} onPick={onPick} />
         {footer}
       </aside>
+    </>
+  )
+}
+
+export type Lists = { readonly list: Loaded<VoteIndex>; readonly load: () => void; readonly majors: readonly Vote[]; readonly found: readonly Vote[] }
+
+export function useVoteLists(index: () => Promise<VoteIndex>, kept: Vote | null): Lists {
+  const { state: list, load } = useLoaded(index)
+  const majors = useMemo(() => (list.status === "ready" ? latestMajors(list.value.votes) : []), [list])
+  const [found, setFound] = useState<readonly Vote[]>([])
+
+  useEffect(load, [])
+
+  useEffect(() => setFound(current => withFound(current, kept)), [kept])
+
+  return { list, load, majors, found }
+}
+
+function labelsOf({ list }: Lists): VoteLabels | null {
+  return list.status === "ready" ? list.value.labels : null
+}
+
+type ListsProps = { lists: Lists; chosen: VoteId | null; onPick: (vote: Vote) => void }
+
+export function VoteLists({ lists, chosen, onPick }: ListsProps) {
+  const { list, load, majors, found } = lists
+  const labels = labelsOf(lists)
+  return (
+    <>
+      {labels && found.length > 0 && (
+        <section className="votes-list" aria-labelledby="votes-found-title">
+          <h2 className="votes-eyebrow" id="votes-found-title">
+            Déjà trouvés
+          </h2>
+          <div className="votes-rows">
+            {found.map(vote => (
+              <VoteRow key={vote.id} vote={vote} labels={labels} chosen={vote.id === chosen} tag={`Trouvé · n° ${vote.number}`} onPick={onPick} />
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="votes-list" aria-labelledby="votes-list-title">
+        <h2 className="votes-eyebrow" id="votes-list-title">
+          Grands votes
+        </h2>
+        {list.status === "ready" && <p className="votes-meta">{listNote(majors.length)}</p>}
+        {list.status === "loading" && <p className="votes-meta">Chargement des votes…</p>}
+        {list.status === "failed" && (
+          <p className="votes-meta">
+            Les votes n'ont pas pu être chargés.{" "}
+            <button type="button" className="link-button" onClick={load}>
+              Réessayer
+            </button>
+          </p>
+        )}
+        {labels && (
+          <div className="votes-rows">
+            {majors.map(vote => (
+              <VoteRow key={vote.id} vote={vote} labels={labels} chosen={vote.id === chosen} tag={null} onPick={onPick} />
+            ))}
+          </div>
+        )}
+      </section>
     </>
   )
 }
@@ -221,7 +244,7 @@ function VoteRow({ vote, labels, chosen, tag, onPick }: RowProps) {
 
 type ChosenProps = { box: VoteBox; onDrop: () => void; onRetry: () => void; onChoose: () => void }
 
-function ChosenVote({ box, onDrop, onRetry, onChoose }: ChosenProps) {
+export function ChosenVote({ box, onDrop, onRetry, onChoose }: ChosenProps) {
   const drop = (
     <button type="button" className="vote-slot-act" onClick={onDrop}>
       Ne plus utiliser ce vote

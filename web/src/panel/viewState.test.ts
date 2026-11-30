@@ -6,7 +6,7 @@ import { AGE_COLOR, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, 
 import { panelRows, type Offer } from "./rows.ts"
 import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, waitsFor, type Intent, type NoVote, type ViewState, type VoteChosen } from "./viewState.ts"
 
-const ROWS = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
+const ROWS = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen: null, votes: null, positions: [SEAT] })
 
 function offer(name: string, channel: "color" | "layout", index = 0): Offer {
   const row = ROWS.find(r => r.name === name) ?? assert.fail(name)

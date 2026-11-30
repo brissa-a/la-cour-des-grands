@@ -12,3 +12,9 @@ export function wideTap<H extends { readonly id: DeputyId }>(hit: H | null, poin
   if (!hit) return shown ? { kind: "dismiss" } : { kind: "close" }
   return shown?.via === "tap" && shown.id === hit.id ? { kind: "open", id: hit.id } : { kind: "peek", hit }
 }
+
+// On the phone the card sits in the reader at the bottom, mouse or finger alike; with a deputy sheet open, a tap moves it to the tapped deputy.
+export function phoneTap<H extends { readonly id: DeputyId }>(hit: H | null, shown: Card | null, selected: DeputyId | null): TapOutcome<H> {
+  if (!hit) return selected === null && shown?.visible === true ? { kind: "dismiss" } : { kind: "close" }
+  return selected !== null || (shown?.visible === true && shown.id === hit.id) ? { kind: "open", id: hit.id } : { kind: "peek", hit }
+}

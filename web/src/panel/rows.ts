@@ -1,12 +1,11 @@
 import type { ColorableFeature, FeatureKey } from "../data/features.ts"
-import type { Screen } from "../forms/form.ts"
-import { FORMS, layoutsOf, picksOf, type FormName, type FormsFor, type LayoutChoice } from "../forms/registry.ts"
+import { FORMS, layoutsOf, picksOf, type FormName, type LayoutChoice } from "../forms/registry.ts"
 import type { Glyph } from "../glyph/glyph.ts"
 import { coloringsOf, PAINTS, type ColorChoice } from "../paint/registry.ts"
 import { numberFormat } from "../profile/format.ts"
-import { MISSING, sourceKey, VOTE, type Data, type Numbers, type Part, type Positional, type Reading, type Shape, type Source, type SourceKind, type VoteSource } from "../sources/shapes.ts"
+import { MISSING, sourceKey, VOTE, type Data, type Numbers, type Part, type Positional, type Reading, type Shape, type Source, type VoteSource } from "../sources/shapes.ts"
 import { partNoun } from "../sources/views.ts"
-import { HEMICYCLE, mainOf, readsVote, type View } from "../view/view.ts"
+import { mainOf, type View } from "../view/view.ts"
 import type { ReadVote } from "../votes/sources.ts"
 import type { VoteId } from "../votes/voteId.ts"
 
@@ -46,7 +45,6 @@ export type RowInputs = {
   readonly reading: (source: Source) => Reading | null
   readonly chosen: ChosenVote | null
   readonly votes: number | null
-  readonly screen: Screen
   readonly positions: readonly Positional[]
 }
 
@@ -56,28 +54,9 @@ const ELIDED = /^[aeiouyàâäéèêëîïôöùûüÿæœ]/iu
 
 const CHANNEL_WORDS: Readonly<Record<Channel, string>> = { color: "couleur", layout: "disposition" }
 
-// The phone keeps the forms it offered before the half circle opened to features, until its bottom sheet replaces the old panel.
-export const PHONE_LAYOUTS: { readonly [K in SourceKind]: readonly FormsFor<K>[] } = {
-  category: ["columns"],
-  number: ["columns"],
-  vote: ["columns", "halfRings"],
-  seat: ["hemicycle"],
-  place: [],
-}
-
-// A link may ask the phone for a layout it does not offer yet: it draws the first one it offers for the same source, else the hemicycle.
-export function drawnOn(view: View, screen: Screen): View {
-  const main = view.layout.picks.main
-  const phoneForms: readonly FormName[] = PHONE_LAYOUTS[main.kind]
-  if (screen === "desktop" || phoneForms.includes(view.layout.form)) return view
-  const offered = layoutsOf(main).find(choice => phoneForms.includes(choice.form))
-  return { ...view, layout: offered === undefined || readsVote(offered) ? HEMICYCLE : offered }
-}
-
-export function panelRows({ features, order, reading, chosen, votes, screen, positions }: RowInputs): Row[] {
+export function panelRows({ features, order, reading, chosen, votes, positions }: RowInputs): Row[] {
   const listed = order.flatMap(key => features.filter(feature => feature.key === key))
-  const shownPositions = positions.filter(source => screen === "desktop" || PHONE_LAYOUTS[source.kind].length > 0)
-  const sources = [...listed, ...features.filter(feature => !order.includes(feature.key)), ...shownPositions]
+  const sources = [...listed, ...features.filter(feature => !order.includes(feature.key)), ...positions]
   const featureRows = sources.map(
     (source): FeatureRow => ({
       kind: "feature",
@@ -86,7 +65,7 @@ export function panelRows({ features, order, reading, chosen, votes, screen, pos
       name: nameOf(source),
       figures: figuresOf(source, reading(source)),
       color: colorOffers(source),
-      layout: layoutOffers(source, screen),
+      layout: layoutOffers(source),
     }),
   )
   const voteRow: VoteRow = {
@@ -97,7 +76,7 @@ export function panelRows({ features, order, reading, chosen, votes, screen, pos
     chosen,
     figures: chosen === null && votes !== null ? [measure(votes, "scrutins")] : [],
     color: colorOffers(VOTE),
-    layout: layoutOffers(VOTE, screen),
+    layout: layoutOffers(VOTE),
   }
   return [...featureRows, voteRow]
 }
@@ -227,11 +206,8 @@ function colorOffers(source: Source): ColorOffer[] {
   return coloringsOf(source).map(choice => ({ channel: "color", choice, label: PAINTS[choice.paint].label, glyph: PAINTS[choice.paint].glyph }))
 }
 
-function layoutOffers(source: Source, screen: Screen): LayoutOffer[] {
-  const phoneForms: readonly FormName[] = PHONE_LAYOUTS[source.kind]
-  return layoutsOf(source)
-    .filter(choice => screen === "desktop" || phoneForms.includes(choice.form))
-    .map(choice => ({ channel: "layout", choice, label: FORMS[choice.form].label, glyph: FORMS[choice.form].glyph }))
+function layoutOffers(source: Source): LayoutOffer[] {
+  return layoutsOf(source).map(choice => ({ channel: "layout", choice, label: FORMS[choice.form].label, glyph: FORMS[choice.form].glyph }))
 }
 
 function figuresOf(source: Exclude<Source, VoteSource>, reading: Reading | null): Figure[] {

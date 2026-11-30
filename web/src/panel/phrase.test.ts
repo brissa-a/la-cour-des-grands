@@ -5,13 +5,13 @@ import type { CategoryFeature, ColorableFeature } from "../data/features.ts"
 import { PANEL_ORDER } from "../sources/views.ts"
 import { VOTE_COLOR, type View } from "../view/view.ts"
 import { AGE, AGE_COLOR, CIVILITY, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
-import { phraseOf, type FixedWord, type MenuWord, type Phrase, type PhraseOption, type PhraseVote } from "./phrase.ts"
+import { phraseOf, phraseText, type FixedWord, type MenuWord, type Phrase, type PhraseOption, type PhraseVote } from "./phrase.ts"
 import { panelRows, type Row } from "./rows.ts"
 import type { Intent } from "./viewState.ts"
 
 const REGION: CategoryFeature = { ...CIVILITY, key: "deputies/init.csv:region", title: "Région" }
 
-const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
+const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, positions: [SEAT] })
 
 const ROWS = rowsOf([...FEATURES, REGION])
 
@@ -92,7 +92,7 @@ test("ranked by the regions, the half circle falls to the colour's source, else 
 })
 
 test("where the data has the map, the layout menu ends with it, and on the map each deputy is fixed in their constituency", () => {
-  const rows = panelRows({ features: FEATURES, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT, PLACE] })
+  const rows = panelRows({ features: FEATURES, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, positions: [SEAT, PLACE] })
   const map = { form: "map", picks: { main: PLACE } } as const
   const atRest = phrase(DEFAULT_VIEW, null, null, rows)
   assert.deepEqual(listed(atRest.layout).map(([label]) => label), ["dans l'hémicycle", "en colonnes", "en demi-cercle", "sur la carte"])
@@ -161,4 +161,10 @@ test("a chosen vote is named with its date once loaded, no longer asks to be cho
   assert.deepEqual(listed(kept.color).at(-1), ["leur vote", false, null])
   assert.deepEqual(listed(kept.rank).at(-1), ["leur vote", false, null])
   assert.equal(listed(kept.layout).at(-1)?.[2], null)
+})
+
+test("the phrase reads as one sentence to share, with « par » only before a rank the reader picks", () => {
+  assert.equal(phraseText(phrase(DEFAULT_VIEW)), "Les députés dans l'hémicycle, rangés chacun à sa place, colorés selon leur groupe.")
+  assert.equal(phraseText(phrase({ scrutin: null, color: AGE_COLOR, layout: GROUP_COLUMNS })), "Les députés en colonnes, rangés par groupe, colorés selon leur âge.")
+  assert.equal(phraseText(phrase({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: VOTE_RINGS }, LOADED)), "Les députés en demi-cercle, rangés par leur vote du 20 juillet 2026, colorés selon ce vote.")
 })

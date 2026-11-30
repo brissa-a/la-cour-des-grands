@@ -4,7 +4,7 @@ import type { Param } from "../param.ts"
 import type { View } from "../view/view.ts"
 import { embedUrl } from "./chrome.ts"
 
-const SITE = "La cour des grands"
+export const SITE = "La cour des grands"
 // A fixed height rather than a ratio: the legend under the chart keeps its height in pixels and wraps onto more lines as the column narrows, so a ratio would leave the chart little room on a phone.
 const HEIGHT_PX = 480
 
