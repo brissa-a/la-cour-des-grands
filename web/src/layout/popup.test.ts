@@ -67,10 +67,13 @@ test("the search joined to the sheet, beside the stage, moves nothing inside it"
   assert.equal(popupTranslate(box(792, 8), STAGE, 1, [{ left: 1000, top: 0, right: 1380, bottom: 60 }]), "")
 })
 
-test("a cover left of a menu, 8 px away or more, moves nothing; 7 px away it pushes the menu to the stage's start", () => {
+test("a cover ending left of a menu's start or at it moves nothing, however close; one over its start pushes the menu left of it", () => {
   const left = { left: 0, top: 0, right: 100, bottom: 60 }
-  assert.equal(popupTranslate(box(108, 20), STAGE, 1, [left]), "")
-  assert.equal(popupTranslate(box(107, 20), STAGE, 1, [left]), "-99px 0px")
+  assert.equal(popupTranslate(box(107, 20), STAGE, 1, [left]), "")
+  assert.equal(popupTranslate(box(101, 20), STAGE, 1, [left]), "")
+  const middle = { left: 300, top: 0, right: 400, bottom: 60 }
+  assert.equal(popupTranslate(box(400, 20), STAGE, 1, [middle]), "")
+  assert.equal(popupTranslate(box(399, 20), STAGE, 1, [middle]), "-307px 0px")
 })
 
 test("a cover under a menu, 8 px away or more, moves nothing", () => {

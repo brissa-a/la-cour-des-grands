@@ -13,7 +13,7 @@ export function unzoomOf(property: string): number {
 export function popupTranslate(popup: Rect, stage: Rect, unzoom: number, covers: readonly Rect[]): string {
   const y = shiftInto(popup.top, popup.bottom, stage.top, stage.bottom)
   const left = popup.left + shiftInto(popup.left, popup.right, stage.left, stage.right)
-  const reached = covers.filter(cover => left < cover.right + MARGIN && popup.top + y < cover.bottom + MARGIN && cover.top - MARGIN < popup.bottom + y)
+  const reached = covers.filter(cover => left < cover.right && popup.top + y < cover.bottom + MARGIN && cover.top - MARGIN < popup.bottom + y)
   const right = Math.min(stage.right, ...reached.map(cover => cover.left))
   const x = shiftInto(popup.left, popup.right, stage.left, right)
   if (x === 0 && y === 0) return ""

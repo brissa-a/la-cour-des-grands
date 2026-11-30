@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { blockOnStage, fitBlock, heldFit, sameFit, settledFit, type Block, type Fit, type Shown } from "./block.ts"
+import { blockOnStage, fitBlock, fitHistory, heldFit, sameFit, settledFit, type Block, type Fit, type Shown } from "./block.ts"
 
 const AREA = { left: 16, top: 16, right: 1044, bottom: 816 }
 const OFF_STAGE = { left: -100, top: -100, right: -90, bottom: -90 }
@@ -340,6 +340,58 @@ test("a new fit, the same fit again, a fit after a new frame or a first fit is t
   assert.equal(settledFit({ older: a, current: b }, bAgain), bAgain)
   assert.equal(settledFit({ older: null, current: b }, a), a)
   assert.equal(settledFit(null, a), a)
+})
+
+function framedHistory() {
+  let waiting: (() => void)[] = []
+  const history = fitHistory(forget => {
+    waiting.push(forget)
+  })
+  const nextFrame = () => {
+    const due = waiting
+    waiting = []
+    for (const forget of due) forget()
+  }
+  return { history, nextFrame }
+}
+
+test("a block whose phrase and fit call for each other within a frame settles on the fit made for the taller phrase, and stays there", () => {
+  const { history } = framedHistory()
+  const a = { fit: FIT_A, phraseHeight: 156 }
+  const b = { fit: FIT_B, phraseHeight: 232 }
+  assert.equal(history.shownFit(), null)
+  assert.equal(history.settle(a), a)
+  assert.equal(history.shownFit(), FIT_A)
+  assert.equal(history.settle(b), b)
+  assert.equal(history.shownFit(), FIT_B)
+  for (let round = 0; round < 3; round++) {
+    assert.equal(history.settle({ fit: { ...FIT_A }, phraseHeight: 156 }), b)
+    assert.equal(history.shownFit(), FIT_B)
+  }
+})
+
+test("a block settled on the newer fit of a flicker keeps it when the older one is called for again", () => {
+  const { history } = framedHistory()
+  const a = { fit: FIT_A, phraseHeight: 232 }
+  const b = { fit: FIT_B, phraseHeight: 156 }
+  history.settle(a)
+  history.settle(b)
+  const aAgain = { fit: { ...FIT_A }, phraseHeight: 232 }
+  assert.equal(history.settle(aAgain), aAgain)
+  assert.equal(history.settle({ fit: { ...FIT_B }, phraseHeight: 156 }), aAgain)
+  assert.equal(history.shownFit(), aAgain.fit)
+})
+
+test("a fit gone back to after a frame is taken, the stage or the phrase having truly changed", () => {
+  const { history, nextFrame } = framedHistory()
+  const a = { fit: FIT_A, phraseHeight: 156 }
+  const b = { fit: FIT_B, phraseHeight: 232 }
+  history.settle(a)
+  history.settle(b)
+  nextFrame()
+  const aAgain = { fit: { ...FIT_A }, phraseHeight: 156 }
+  assert.equal(history.settle(aAgain), aAgain)
+  assert.equal(history.shownFit(), aAgain.fit)
 })
 
 export const impossibleShown: readonly Shown[] = [

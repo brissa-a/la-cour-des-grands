@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { blockOnStage, heldFit, sameFit, settledFit, type Fit, type Measured, type Shown } from "./block.ts"
+import { blockOnStage, fitHistory, heldFit, sameFit, type Fit, type Measured } from "./block.ts"
 
 type Parts = {
   readonly svg: RefObject<SVGSVGElement | null>
@@ -11,7 +11,7 @@ type Parts = {
 // Measured after every render, like the stage frame, so that a phrase or a legend changed by the data moves the block in the same frame.
 export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, { svg, phrase, legend, controls }: Parts): Fit | null {
   const [fit, setFit] = useState<Fit | null>(null)
-  const shown = useRef<Shown | null>(null)
+  const [history] = useState(() => fitHistory(requestAnimationFrame))
   const held = useRef<Fit | null>(null)
 
   const measure = useCallback(() => {
@@ -19,18 +19,11 @@ export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, 
     const phraseElement = phrase.current
     const legendElement = legend.current
     const controlsElement = controls.current
-    held.current = heldFit(zoomedIn, held.current, shown.current?.current.fit ?? null)
+    held.current = heldFit(zoomedIn, held.current, history.shownFit())
     const next = enabled && stage && phraseElement && legendElement && controlsElement ? measureFit(stage, phraseElement, legendElement, controlsElement, ratio, held.current) : NOTHING
-    const chosen = settledFit(shown.current, next)
-    if (shown.current === null || !sameFit(chosen.fit, shown.current.current.fit)) {
-      shown.current = { current: chosen, older: shown.current?.current ?? null }
-      // Only a return within the frame is a flicker: across frames the stage or the phrase may have truly gone back.
-      requestAnimationFrame(() => {
-        if (shown.current) shown.current = { current: shown.current.current, older: null }
-      })
-    }
+    const chosen = history.settle(next)
     setFit(previous => (sameFit(previous, chosen.fit) ? previous : chosen.fit))
-  }, [enabled, ratio, zoomedIn, svg, phrase, legend, controls])
+  }, [enabled, ratio, zoomedIn, history, svg, phrase, legend, controls])
 
   useLayoutEffect(measure)
 

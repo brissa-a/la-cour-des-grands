@@ -188,6 +188,26 @@ export function settledFit(shown: Shown | null, next: Measured): Measured {
   return shown.current.phraseHeight >= next.phraseHeight ? shown.current : next
 }
 
+// Only a return within the frame is a flicker: across frames the stage or the phrase may have truly gone back.
+export type FitHistory = { readonly shownFit: () => Fit | null; readonly settle: (next: Measured) => Measured }
+
+export function fitHistory(atNextFrame: (forget: () => void) => void): FitHistory {
+  let shown: Shown | null = null
+  return {
+    shownFit: () => shown?.current.fit ?? null,
+    settle(next) {
+      const chosen = settledFit(shown, next)
+      if (shown === null || !sameFit(chosen.fit, shown.current.fit)) {
+        shown = { current: chosen, older: shown?.current ?? null }
+        atNextFrame(() => {
+          shown = shown && { current: shown.current, older: null }
+        })
+      }
+      return chosen
+    },
+  }
+}
+
 export function sameFit(a: Fit | null, b: Fit | null): boolean {
   if (a === null || b === null) return a === b
   return sameBlock(a.block, b.block) && sameRect(a.extent, b.extent) && sameRect(a.seen, b.seen)
