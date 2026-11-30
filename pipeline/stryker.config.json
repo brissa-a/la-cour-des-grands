@@ -24,6 +24,7 @@
     "src/core/borders.ts",
     "src/core/interiorPoint.ts",
     "src/jobs/constituencyPlaces.ts",
+    "src/jobs/constituencyMap.ts",
     "src/jobs/address/codes.ts",
     "src/jobs/address/label.ts",
     "src/jobs/address/streets.ts",

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { fieldOf } from "../core/json.ts";
 
 export const isMissing = (error: unknown): boolean => fieldOf(error, "code") === "ENOENT";
+
+export const readText = async (path: string): Promise<string> => new TextDecoder().decode(await readFile(path));
 
 export const exists = (path: string): Promise<boolean> =>
   stat(path).then(

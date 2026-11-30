@@ -1,6 +1,14 @@
-export function parseDelimited(text: string, separator: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
+export type Fields = [string, ...string[]];
+
+function withField(row: Fields | null, field: string): Fields {
+  if (row === null) return [field];
+  row.push(field);
+  return row;
+}
+
+export function parseDelimited(text: string, separator: string): Fields[] {
+  const rows: Fields[] = [];
+  let row: Fields | null = null;
   let field = "";
   let quoted = false;
   let rowStarted = false;
@@ -18,14 +26,13 @@ export function parseDelimited(text: string, separator: string): string[][] {
       quoted = true;
       rowStarted = true;
     } else if (c === separator) {
-      row.push(field);
+      row = withField(row, field);
       field = "";
       rowStarted = true;
     } else if (c === "\n" || c === "\r") {
       if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
+      rows.push(withField(row, field));
+      row = null;
       field = "";
       rowStarted = false;
     } else {
@@ -34,10 +41,7 @@ export function parseDelimited(text: string, separator: string): string[][] {
     }
   }
   if (quoted) throw new Error("Unterminated quoted field");
-  if (rowStarted) {
-    row.push(field);
-    rows.push(row);
-  }
+  if (rowStarted) rows.push(withField(row, field));
   return rows;
 }
 

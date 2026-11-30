@@ -16,7 +16,8 @@ function columnType(value: unknown, what: string): ColumnType {
 }
 
 export type EntryShape =
-  | { readonly kind: "table"; readonly format: "csv" | "geojson"; readonly columns: readonly Column[] }
+  | { readonly kind: "csv"; readonly columns: readonly Column[] }
+  | { readonly kind: "geojson"; readonly columns: readonly Column[] }
   | { readonly kind: "generated-columns"; readonly count: number };
 
 export type CatalogEntry = {
@@ -62,8 +63,7 @@ function entry(raw: JsonRecord): CatalogEntry {
     rows: count(raw.rows, `${what} rows`),
     size: count(raw.size, `${what} size`),
     shape: {
-      kind: "table",
-      format: raw.geometry === undefined ? "csv" : "geojson",
+      kind: raw.geometry === undefined ? "csv" : "geojson",
       columns: features.map((f) => ({ name: text(f.column, `${what} column`), type: columnType(f.type, `${what} column type`) })),
     },
     references: [...background, ...features.flatMap((f) => optionalPath(f.values, `${what} values`))],

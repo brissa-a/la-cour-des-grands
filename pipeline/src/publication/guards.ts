@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
-import { parseDelimited } from "../core/delimited.ts";
+import { type Fields, parseDelimited } from "../core/delimited.ts";
 import { fieldOf, isList, isRecord, list, parseJson } from "../core/json.ts";
-import { isMissing } from "./files.ts";
-import { CATALOG_FILE, type CatalogEntry, type Column, type SnapshotCatalog, parseCatalog } from "./catalog.ts";
-import { type SnapshotPath, snapshotPath } from "./paths.ts";
+import { isMissing, readText } from "./files.ts";
+import { CATALOG_FILE, type CatalogEntry, type Column, type EntryShape, type SnapshotCatalog, parseCatalog } from "./catalog.ts";
+import type { SnapshotPath } from "./paths.ts";
 
 export const DEPUTY_FLOOR = 550;
 export const MAX_DEPUTY_DROP_PERCENT = 2;
@@ -68,18 +67,20 @@ export function describeRefusal(refusal: Refusal): string {
 }
 
 export const readSnapshotCatalog = async (dir: string): Promise<SnapshotCatalog> =>
-  parseCatalog(await readFile(`${dir}/${CATALOG_FILE}`, "utf8"));
+  parseCatalog(await readText(`${dir}/${CATALOG_FILE}`));
 
-type Records = readonly (readonly string[])[];
+const readRecords = async (dir: string, file: SnapshotPath): Promise<readonly Fields[]> => parseDelimited(await readText(`${dir}/${file}`), ",");
 
-const readRecords = async (dir: string, file: SnapshotPath): Promise<Records> => parseDelimited(await readFile(`${dir}/${file}`, "utf8"), ",");
-
-async function readIds(snapshot: Snapshot, file: SnapshotPath): Promise<Set<string>> {
-  const records = await readRecords(snapshot.dir, file).catch((error: unknown) => {
-    if (isMissing(error)) return [];
+const readRecordsIfPresent = (snapshot: Snapshot, file: SnapshotPath): Promise<readonly Fields[] | null> =>
+  readRecords(snapshot.dir, file).catch((error: unknown) => {
+    if (isMissing(error)) return null;
     throw error;
   });
-  return new Set(records.slice(1).flatMap((r) => r.slice(0, 1)));
+
+async function readIds(snapshot: Snapshot, file: SnapshotPath): Promise<Set<string>> {
+  const records = await readRecordsIfPresent(snapshot, file);
+  if (records === null) return new Set();
+  return new Set(records.slice(1).map(([id]) => id));
 }
 
 const rowsOf = (catalog: SnapshotCatalog, file: SnapshotPath): number => catalog.get(file)?.rows ?? 0;
@@ -115,41 +116,38 @@ function lostEntries(candidate: SnapshotCatalog, current: SnapshotCatalog): Refu
   return [...current.values()].flatMap((entry): Refusal[] => {
     const kept = candidate.get(entry.file);
     if (kept === undefined) return [{ guard: "entry-missing", file: entry.file }];
-    if (entry.shape.kind !== "table") return [];
-    const columns = new Set(kept.shape.kind === "table" ? kept.shape.columns.map((c) => c.name) : []);
+    if (entry.shape.kind === "generated-columns") return [];
+    const columns = kept.shape.kind === "generated-columns" ? new Set<string>() : new Set(kept.shape.columns.map((c) => c.name));
     return entry.shape.columns.flatMap((c): Refusal[] => (columns.has(c.name) ? [] : [{ guard: "column-missing", file: entry.file, column: c.name }]));
   });
 }
 
-const isSnapshotFile = (value: string, sizes: ReadonlyMap<SnapshotPath, number>): boolean => {
-  try {
-    return sizes.has(snapshotPath(value));
-  } catch {
-    return false;
-  }
-};
+const tableHeader = (key: string, columns: readonly Column[]): string => [key, ...columns.map((c) => c.name)].join(",");
 
-function headers(entry: CatalogEntry, header: readonly string[]): { catalog: string; actual: string } {
-  switch (entry.shape.kind) {
-    case "table":
-      return { catalog: [entry.key, ...entry.shape.columns.map((c) => c.name)].join(","), actual: header.join(",") };
+type CsvShape = Exclude<EntryShape, { kind: "geojson" }>;
+
+function headers(key: string, shape: CsvShape, header: Fields): { catalog: string; actual: string } {
+  switch (shape.kind) {
+    case "csv":
+      return { catalog: tableHeader(key, shape.columns), actual: header.join(",") };
     case "generated-columns":
-      return { catalog: `${entry.key} and ${entry.shape.count} columns`, actual: `${header[0] ?? ""} and ${Math.max(0, header.length - 1)} columns` };
+      return { catalog: `${key} and ${shape.count} columns`, actual: `${header[0]} and ${header.length - 1} columns` };
   }
 }
 
-async function csvRefusals(candidate: Candidate, entry: CatalogEntry): Promise<Refusal[]> {
-  const records = await readRecords(candidate.dir, entry.file);
-  const [header = [], ...rows] = records;
+async function csvRefusals(candidate: Candidate, entry: CatalogEntry, shape: CsvShape): Promise<Refusal[]> {
+  const [header, ...rows] = await readRecords(candidate.dir, entry.file);
+  if (header === undefined) return [];
   const refusals: Refusal[] = [];
   if (rows.length !== entry.rows)
     refusals.push({ guard: "catalog-mismatch", file: entry.file, field: "rows", catalog: String(entry.rows), actual: String(rows.length) });
-  const { catalog, actual } = headers(entry, header);
+  const { catalog, actual } = headers(entry.key, shape, header);
   if (catalog !== actual) refusals.push({ guard: "catalog-mismatch", file: entry.file, field: "header", catalog, actual });
-  if (entry.shape.kind !== "table") return refusals;
-  for (const column of entry.shape.columns.filter((c) => c.type === "image")) {
+  if (shape.kind === "generated-columns") return refusals;
+  const files = new Set<string>(candidate.sizes.keys());
+  for (const column of shape.columns.filter((c) => c.type === "image")) {
     const index = header.indexOf(column.name);
-    const photos = rows.flatMap((r) => r.slice(index, index + 1)).filter((v) => v !== "" && !isSnapshotFile(v, candidate.sizes));
+    const photos = rows.flatMap((r) => r.slice(index, index + 1)).filter((v) => v !== "" && !files.has(v));
     if (photos.length > 0) refusals.push({ guard: "photos-missing", file: entry.file, column: column.name, photos });
   }
   return refusals;
@@ -175,12 +173,12 @@ const propertyNames = (feature: unknown): string => {
 };
 
 async function geojsonRefusals(candidate: Candidate, entry: CatalogEntry, columns: readonly Column[]): Promise<Refusal[]> {
-  const features = list(fieldOf(parseJson(await readFile(`${candidate.dir}/${entry.file}`, "utf8")), "features"), `${entry.file} features`);
+  const features = list(fieldOf(parseJson(await readText(`${candidate.dir}/${entry.file}`)), "features"), `${entry.file} features`);
   const refusals: Refusal[] =
     features.length === entry.rows
       ? []
       : [{ guard: "catalog-mismatch", file: entry.file, field: "rows", catalog: String(entry.rows), actual: String(features.length) }];
-  const catalog = [entry.key, ...columns.map((c) => c.name)].join(",");
+  const catalog = tableHeader(entry.key, columns);
   const odd = features.find((feature) => propertyNames(feature) !== catalog);
   if (odd !== undefined) refusals.push({ guard: "catalog-mismatch", file: entry.file, field: "header", catalog, actual: propertyNames(odd) });
   const invalid = features.flatMap((feature, i) => {
@@ -198,17 +196,15 @@ async function entryRefusals(candidate: Candidate, entry: CatalogEntry): Promise
   if (size === undefined) return [{ guard: "file-missing", file: entry.file }, ...missing];
   if (size !== entry.size)
     return [{ guard: "catalog-mismatch", file: entry.file, field: "size", catalog: String(entry.size), actual: String(size) }, ...missing];
-  const content =
-    entry.shape.kind === "table" && entry.shape.format === "geojson" ? geojsonRefusals(candidate, entry, entry.shape.columns) : csvRefusals(candidate, entry);
+  const content = entry.shape.kind === "geojson" ? geojsonRefusals(candidate, entry, entry.shape.columns) : csvRefusals(candidate, entry, entry.shape);
   return [...(await content), ...missing];
 }
 
 async function filledValues(snapshot: Snapshot, file: SnapshotPath, column: string): Promise<number> {
-  const records = await readRecords(snapshot.dir, file).catch((error: unknown) => {
-    if (isMissing(error)) return [];
-    throw error;
-  });
-  const [header = [], ...rows] = records;
+  const records = await readRecordsIfPresent(snapshot, file);
+  if (records === null) return 0;
+  const [header, ...rows] = records;
+  if (header === undefined) return 0;
   const index = header.indexOf(column);
   return rows.filter((r) => (r[index] ?? "") !== "").length;
 }
@@ -217,7 +213,7 @@ async function photoDrops(candidate: Snapshot, current: Snapshot): Promise<Refus
   const refusals: Refusal[] = [];
   for (const entry of candidate.catalog.values()) {
     const before = current.catalog.get(entry.file);
-    if (entry.shape.kind !== "table" || entry.shape.format !== "csv" || before?.shape.kind !== "table") continue;
+    if (entry.shape.kind !== "csv" || before?.shape.kind !== "csv") continue;
     const kept = new Set(before.shape.columns.filter((c) => c.type === "image").map((c) => c.name));
     for (const column of entry.shape.columns.filter((c) => c.type === "image" && kept.has(c.name))) {
       const was = await filledValues(current, entry.file, column.name);

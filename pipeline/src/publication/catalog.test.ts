@@ -36,7 +36,7 @@ test("the catalog gives each file's shape, and lists every file it references on
       key: "seat",
       rows: 2,
       size: 30,
-      shape: { kind: "table", format: "csv", columns: [{ name: "group", type: "category" }, { name: "x", type: "number" }] },
+      shape: { kind: "csv", columns: [{ name: "group", type: "category" }, { name: "x", type: "number" }] },
       references: ["seats/hemicycle.svg", "deputies/values/group.csv"],
     },
     {
@@ -47,7 +47,7 @@ test("the catalog gives each file's shape, and lists every file it references on
       shape: { kind: "generated-columns", count: 259 },
       references: ["deputies/values/vote_position.csv"],
     },
-    { file: "communes/contours.geojson", key: "commune", rows: 3, size: 9, shape: { kind: "table", format: "geojson", columns: [] }, references: [] },
+    { file: "communes/contours.geojson", key: "commune", rows: 3, size: 9, shape: { kind: "geojson", columns: [] }, references: [] },
   ]);
   assert.deepEqual([...parseCatalog(catalogOf({ ...table, rows: 0 })).values()].map((e) => e.rows), [0]);
   const twice = { ...table, file: "seats/other.csv" };
@@ -64,7 +64,7 @@ test("every column type the pipeline writes is read back as such", () => {
   const types = ["text", "number", "date", "code", "list", "link", "image", "category", "reference"];
   const catalog = parseCatalog(catalogOf({ ...table, features: types.map((type) => ({ title: type, type, column: type })) }));
   const [read] = catalog.values();
-  assert.deepEqual(read?.shape.kind === "table" ? read.shape.columns.map((c) => c.type) : [], types);
+  assert.deepEqual(read?.shape.kind === "csv" ? read.shape.columns.map((c) => c.type) : [], types);
 });
 
 test("a catalog naming a file outside the snapshot, twice, or with an impossible count is refused", () => {

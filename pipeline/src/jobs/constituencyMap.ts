@@ -1,5 +1,5 @@
 import { entity } from "../core/entity.ts";
-import { geojson } from "../core/geojson.ts";
+import { geojson, geojsonFile } from "../core/geojson.ts";
 import { type ConstituencyPlace, constituencyMap } from "./constituencyPlaces.ts";
 
 const constituency = entity({
@@ -10,9 +10,7 @@ const constituency = entity({
   id: (place: ConstituencyPlace) => place.constituency,
 });
 
-export const pointColumns = ({ point: [lon, lat] }: ConstituencyPlace) => ({ point_lon: lon, point_lat: lat });
-
-export const constituencyMapFile = geojson({
+export const constituencyMapGeojson = geojsonFile({
   entity: constituency,
   file: "map.geojson",
   dependencies: {},
@@ -20,7 +18,9 @@ export const constituencyMapFile = geojson({
     point_lon: { title: "Longitude du point", type: "number" },
     point_lat: { title: "Latitude du point", type: "number" },
   },
-  properties: pointColumns,
+  properties: ({ point: [lon, lat] }) => ({ point_lon: lon, point_lat: lat }),
   geometry: (place) => place.polygons,
   gzipBudget: 300_000,
 });
+
+export const constituencyMapFile = geojson(constituencyMapGeojson);

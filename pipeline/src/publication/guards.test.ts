@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { stat, unlink } from "node:fs/promises";
+import { mkdir, stat, unlink } from "node:fs/promises";
 import { test } from "node:test";
 import { filesUnder } from "./files.ts";
 import { type Candidate, type Refusal, type Snapshot, countsOf, describeRefusal, readSnapshotCatalog, refusalsOf } from "./guards.ts";
@@ -80,6 +80,19 @@ test("an empty file is refused", async () => {
   assert.deepEqual(refusals, [{ guard: "file-empty", file: "deputies/values/civility.csv" }]);
 });
 
+test("an empty file the catalog says is empty is refused as empty, and counts as a file without photos", async () => {
+  const contents = standard();
+  const emptied = (file: string) =>
+    candidate({ ...contents, files: { ...contents.files, [file]: "" } }, (c) => {
+      entry(c, file).size = 0;
+    });
+  assert.deepEqual(await refusalsOf(await emptied("votes/votes.csv"), null, COUNTED), [{ guard: "file-empty", file: "votes/votes.csv" }]);
+  assert.deepEqual(await refusalsOf(await emptied("deputies/init.csv"), await current(contents), COUNTED), [
+    { guard: "photos-drop", file: "deputies/init.csv", column: "photo", current: 3, candidate: 0 },
+    { guard: "file-empty", file: "deputies/init.csv" },
+  ]);
+});
+
 test("a catalog whose size, row count or header disagrees with the file is refused", async () => {
   const size = await refusalsOf(
     await candidate(standard(), (c) => {
@@ -131,6 +144,15 @@ test("a GeoJSON file must hold as many features as the catalog counts rows", asy
     COUNTED,
   );
   assert.deepEqual(refusals, [{ guard: "catalog-mismatch", file: "constituencies/map.geojson", field: "rows", catalog: "559", actual: "558" }]);
+});
+
+test("a GeoJSON file that holds no list of features stops the guards, naming the file", async () => {
+  const contents = standard();
+  const collection = '{"type":"FeatureCollection"}\n';
+  const broken = await candidate({ ...contents, files: { ...contents.files, "constituencies/map.geojson": collection } }, (c) => {
+    entry(c, "constituencies/map.geojson").size = collection.length;
+  });
+  await assert.rejects(refusalsOf(broken, null, COUNTED), { message: "constituencies/map.geojson features is not a list" });
 });
 
 const withMap = (features: readonly unknown[]): Contents => ({ ...standard(), maps: [constituencyMap(features)] });
@@ -245,6 +267,27 @@ test("losing more than 5 % of the current photos is refused; a photo column or a
     tables: [...contents.tables, { file: "deputies/links.csv", key: "deputy_id", columns: [{ name: "url", type: "image" }], rows: [["PA1", ""]] }],
   };
   assert.deepEqual(await refusalsOf(await candidate(withLinks), await current(contents), COUNTED), []);
+});
+
+test("a row cut short before its photo cell counts as a deputy without photo", async () => {
+  const contents = standard({ photos: 100 });
+  const [deputies, ...others] = contents.tables;
+  if (deputies === undefined) throw new Error("standard fixture changed");
+  const cut = { ...deputies, rows: deputies.rows.map((r, i) => (i < 10 ? r.slice(0, 1) : r)) };
+  const refusals = await refusalsOf(await candidate({ ...contents, tables: [cut, ...others] }), await current(contents), COUNTED);
+  assert.deepEqual(refusals, [{ guard: "photos-drop", file: "deputies/init.csv", column: "photo", current: 100, candidate: 90 }]);
+});
+
+const unreadable = async (snapshot: Snapshot, file: string): Promise<Snapshot> => {
+  await unlink(`${snapshot.dir}/${file}`);
+  await mkdir(`${snapshot.dir}/${file}`);
+  return snapshot;
+};
+
+test("a file of the current version that is there but cannot be read stops the guards instead of passing for absent", async () => {
+  const next = await candidate(standard());
+  await assert.rejects(countsOf(next, await unreadable(await current(standard()), "votes/votes.csv"), COUNTED), { code: "EISDIR" });
+  await assert.rejects(refusalsOf(next, await unreadable(await current(standard()), "deputies/init.csv"), COUNTED), { code: "EISDIR" });
 });
 
 test("the counts give the candidate's deputies and votes, and the votes absent from the current version", async () => {
