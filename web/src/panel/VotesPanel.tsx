@@ -6,7 +6,8 @@ import type { VoteId } from "../votes/voteId.ts"
 import { latestMajors, type VoteFinder, type VoteMatch } from "../votes/voteSearch.ts"
 import { voteTitle, type Vote, type VoteIndex, type VoteLabels } from "../votes/votes.ts"
 import { Chevron, CloseIcon, SearchIcon } from "./PanelParts.tsx"
-import { clipped, listNote, namedVote, searchLabel, searchStatus, withFound } from "./votesList.ts"
+import type { VoteBox } from "./voteBox.ts"
+import { clipped, listNote, searchLabel, searchStatus, withFound } from "./votesList.ts"
 
 const PANEL_ID = "votes-panel"
 
@@ -17,9 +18,8 @@ type Props = {
   voteCount: number | null
   chosen: VoteId | null
   kept: Vote | null
-  shown: boolean
-  voteDetails: ReactNode
-  composition: string | null
+  box: VoteBox
+  asking: string | null
   ask: number
   footer: ReactNode
   onPick: (vote: Vote) => void
@@ -29,7 +29,7 @@ type Props = {
 
 type FocusAfterFold = "pill" | "panel"
 
-export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, shown, voteDetails, composition, ask, footer, onPick, onDrop, onFold }: Props) {
+export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box, asking, ask, footer, onPick, onDrop, onFold }: Props) {
   const [query, setQuery] = useState("")
   const { state: list, load: loadList } = useLoaded(index)
   const { state, load } = useVoteFinder(finder)
@@ -46,10 +46,13 @@ export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, sho
 
   useEffect(() => setFound(current => withFound(current, kept)), [kept])
 
-  useEffect(() => {
-    if (ask === 0) return
+  const focusSearch = () => {
     panel.current?.scrollTo({ top: 0 })
     input.current?.focus()
+  }
+
+  useEffect(() => {
+    if (ask !== 0) focusSearch()
   }, [ask])
 
   useEffect(() => {
@@ -77,7 +80,6 @@ export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, sho
   const status = searchStatus(state.status, query, results.length)
   const catalog = list.status === "ready" ? list.value : null
   const labels = catalog?.labels ?? null
-  const named = chosen !== null && namedVote(chosen, shown, catalog)
   const loadSearch = () => {
     loadList()
     load()
@@ -157,15 +159,8 @@ export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, sho
             </div>
           )}
         </div>
-        {chosen !== null && (
-          <section className="votes-kept" aria-label="Vote choisi">
-            {shown ? voteDetails : named && labels && <VoteNamed vote={named} labels={labels} />}
-            {composition && <p className="votes-meta">{composition}</p>}
-            <button type="button" className="votes-drop" onClick={onDrop}>
-              Ne plus utiliser ce vote
-            </button>
-          </section>
-        )}
+        <ChosenVote box={box} onDrop={onDrop} onChoose={focusSearch} />
+        {asking && <p className="votes-ask">{asking}</p>}
         {labels && found.length > 0 && (
           <section className="votes-list" aria-labelledby="votes-found-title">
             <h2 className="votes-eyebrow" id="votes-found-title">
@@ -223,13 +218,52 @@ function VoteRow({ vote, labels, chosen, tag, onPick }: RowProps) {
   )
 }
 
-function VoteNamed({ vote, labels }: { vote: Vote; labels: VoteLabels }) {
-  const title = voteTitle(vote)
+function ChosenVote({ box, onDrop, onChoose }: { box: VoteBox; onDrop: () => void; onChoose: () => void }) {
   return (
-    <p className="votes-named" title={title}>
-      <span className="votes-dim">n° {vote.number} ·</span> <span className={`votes-result ${vote.result}`}>{labels.result[vote.result]}</span> · {clipped(title)}{" "}
-      <span className="votes-dim">· {shortDate(vote.date)}</span>
-    </p>
+    <section className={`vote-slot${box.kind === "vote" && box.hint === null ? " on" : ""}`} aria-labelledby="vote-slot-title" aria-live="polite">
+      <h2 className="votes-eyebrow" id="vote-slot-title">
+        Vote choisi
+      </h2>
+      <div className="vote-slot-box">
+        {box.kind === "empty" && (
+          <>
+            <div className="vote-slot-text">
+              <p className="vote-slot-none">Aucun vote choisi</p>
+              {box.note && <p className="vote-slot-notice">{box.note}</p>}
+            </div>
+            <button type="button" className="vote-slot-act" onClick={onChoose}>
+              Choisir un vote ›
+            </button>
+          </>
+        )}
+        {box.kind === "waiting" && <p className="vote-slot-text vote-slot-notice">{box.text}</p>}
+        {box.kind === "vote" && (
+          <div className="vote-slot-vote">
+            <h3 className="vote-slot-title" title={voteTitle(box.vote)}>
+              {box.title}
+            </h3>
+            <p className="vote-slot-meta">
+              <span className={`votes-result ${box.vote.result}`}>{box.result}</span> le <time dateTime={box.vote.date}>{box.date}</time>
+            </p>
+            <p className="vote-slot-tally">{box.tally}</p>
+            {box.notes.map(note => (
+              <p key={note} className="vote-slot-sub">
+                {note}
+              </p>
+            ))}
+            <a className="vote-slot-sub vote-slot-link" href={box.vote.url} target="_blank" rel="noreferrer">
+              n° {box.vote.number} sur le site de l'Assemblée ↗
+            </a>
+            <div className="vote-slot-acts">
+              <button type="button" className="vote-slot-act" onClick={onDrop}>
+                Ne plus utiliser ce vote
+              </button>
+            </div>
+            {box.hint && <p className="vote-slot-hint">{box.hint}</p>}
+          </div>
+        )}
+      </div>
+    </section>
   )
 }
 

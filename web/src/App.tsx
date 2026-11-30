@@ -44,6 +44,7 @@ import { useSheet } from "./panel/useSheet.ts"
 import { VotesPanel } from "./panel/VotesPanel.tsx"
 import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, type Press, type ViewState } from "./panel/viewState.ts"
 import { composition } from "./panel/summary.ts"
+import { askNote, voteBoxOf } from "./panel/voteBox.ts"
 import { undrawnNotes } from "./panel/voteTexts.ts"
 import { hasOpenedPanel, rememberPanelOpened } from "./preview/firstUse.ts"
 import { colorLine, layoutLine, layoutPlace } from "./preview/lines.ts"
@@ -98,6 +99,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const voteView = drawnVote(view, keptVoteView)
   const { read: vote, settled } = shownVote(voteView)
   const pastSitting = useMemo(() => vote && sittingOn(assembly, vote.reading.roster), [assembly, vote])
+  const keptSitting = useMemo(() => keptVote && sittingOn(assembly, keptVote.reading.roster), [assembly, keptVote])
   const sitting: Sitting = pastSitting ?? assembly.sitting
   const drawn = useMemo(() => sitting.deputies.map(deputy => deputy.id), [sitting])
   const seats = useMemo(() => seatsOf(sitting, assembly.background), [sitting, assembly])
@@ -561,9 +563,8 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           voteCount={voteCount}
           chosen={remembered}
           kept={keptVote?.vote ?? null}
-          shown={voteView.status !== "none"}
-          voteDetails={!folded && voteHeader(true)}
-          composition={pastComposition}
+          box={voteBoxOf({ view, kept: keptVoteView, missing: voteMissing, sitting: keptSitting })}
+          asking={askNote(pending)}
           ask={voteAsk}
           footer={<Footer generated={assembly.catalog.generated} settings={settingsShown && <ConfigButton open={configOpen} onToggle={toggleConfig} />} />}
           onPick={pickVote}
@@ -611,7 +612,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           </>
         )}
         <div className="stage-bottom" data-overlay="">
-          {(phone || folded) && voteHeader(false)}
+          {phone && voteHeader(false)}
           {phone && legend}
         </div>
       </main>
