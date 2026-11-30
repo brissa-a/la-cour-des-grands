@@ -4,6 +4,7 @@ import type { Located } from "./address/lookup.ts"
 import { createLookupSources } from "./address/sources.ts"
 import { rowCount } from "./data/catalog.ts"
 import { loadCommunes, loadOfficialPages, type Assembly, type DeputyId, type Person, type Sitting } from "./data/assembly.ts"
+import { loadConstituencyMap } from "./data/constituencyMap.ts"
 import { knownDeputy } from "./data/deputyId.ts"
 import type { ColorableFeature } from "./data/features.ts"
 import type { ReadText } from "./data/source.ts"
@@ -39,7 +40,7 @@ import { useConfig } from "./config/useConfig.ts"
 import { PhoneDock } from "./panel/PhoneDock.tsx"
 import { phraseOf } from "./panel/phrase.ts"
 import { PhraseBar } from "./panel/PhraseBar.tsx"
-import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
+import { chosenOf, drawnOn, panelRows, type Offer } from "./panel/rows.ts"
 import { besideSheet, CROWDED, toggled, unfolded, type Side, type SideChange } from "./panel/side.ts"
 import { useSheet } from "./panel/useSheet.ts"
 import { VotesPanel } from "./panel/VotesPanel.tsx"
@@ -63,9 +64,10 @@ import { Search } from "./search/Search.tsx"
 import { Footer } from "./Footer.tsx"
 import { voteParts } from "./sources/parts.ts"
 import { readingOf } from "./sources/read.ts"
-import { placesOf } from "./sources/places.ts"
+import { holdersOn, placesOf } from "./sources/places.ts"
 import { seatsOf } from "./sources/seats.ts"
 import { sourceKey, type Places, type Positional, type Source } from "./sources/shapes.ts"
+import { createAtlasCache } from "./sources/atlas.ts"
 import { useAtlas } from "./sources/useAtlas.ts"
 import { featuresOf, useFeatureValues } from "./sources/useFeatureValues.ts"
 import type { FeatureCache } from "./sources/values.ts"
@@ -104,7 +106,10 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const finder = useMemo(() => voteFinder(votes.index), [votes])
   const voteCount = rowCount(assembly.catalog, VOTES_FILE)
   const [panel, setPanel] = useState(() => initialState(initial))
-  const { view, fallback: fallbackColor } = panel
+  const narrow = useMediaQuery(PHONE)
+  const screen: Screen = narrow ? "phone" : "desktop"
+  const view = useMemo(() => drawnOn(panel.view, screen), [panel.view, screen])
+  const fallbackColor = panel.fallback
   const remembered = chosenVote(panel)
   const pending = pendingIntent(panel)
   const [keptVoteView, retryVote] = useVoteView(votes, remembered)
@@ -116,9 +121,10 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const sitting: Sitting = pastSitting ?? assembly.sitting
   const drawn = useMemo(() => sitting.deputies.map(deputy => deputy.id), [sitting])
   const seats = useMemo(() => seatsOf(sitting, assembly.background), [sitting, assembly])
-  const atlasLoad = useAtlas(read, assembly.constituencyLabels, view.layout.form === "map")
+  const atlasCache = useMemo(() => createAtlasCache(() => loadConstituencyMap(read).then(map => ({ map, labels: assembly.constituencyLabels }))), [read, assembly])
+  const atlasLoad = useAtlas(atlasCache, view.layout.form === "map")
   const atlas = atlasLoad.kind === "ready" ? atlasLoad.atlas : null
-  const holders = useMemo(() => vote?.reading.roster ?? new Map(Array.from(assembly.byConstituency, ([code, deputy]) => [code, deputy.id])), [vote, assembly])
+  const holders = useMemo(() => holdersOn(vote?.reading.roster ?? null, assembly.byConstituency), [vote, assembly])
   const places = useMemo<Places | null>(() => atlas && placesOf(holders, drawn, atlas), [atlas, holders, drawn])
 
   const colorValues = useFeatureValues(cache, featuresOf([view.color.of]))
@@ -158,8 +164,6 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const lookupSources = useMemo(() => createLookupSources(assembly.catalog, read), [assembly, read])
   const communes = useCallback(() => loadCommunes(read), [read])
   const [addressContext, setAddressContext] = useState<Located | null>(null)
-  const narrow = useMediaQuery(PHONE)
-  const screen: Screen = narrow ? "phone" : "desktop"
   const phone = chrome.kind === "full" && narrow
   const touchOnly = useMediaQuery(TOUCH_ONLY)
   const crowded = useMediaQuery(CROWDED)
@@ -224,7 +228,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
       if (isPanelHistoryEntry(history.state)) history.replaceState(null, "")
       if (readParam("deputy") !== null && selected === null) writeParam("deputy", null)
     }
-    writeUrl(initial.view)
+    writeUrl(drawnOn(initial.view, screen))
   }, [])
 
   useEffect(() => {
@@ -242,7 +246,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const update = (next: ViewState) => {
     setVoteMissing(false)
     setPanel(next)
-    writeUrl(next.view)
+    writeUrl(drawnOn(next.view, screen))
   }
 
   const open = (id: DeputyId) => {

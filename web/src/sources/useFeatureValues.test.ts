@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { CategoryFeature, NumberFeature } from "../data/features.ts"
-import { SEAT, VOTE } from "./shapes.ts"
+import { PLACE, SEAT, VOTE } from "./shapes.ts"
 import { featuresOf, loadedValues, loadMissing } from "./useFeatureValues.ts"
 import type { FeatureCache, FeatureValues } from "./values.ts"
 
@@ -26,8 +26,8 @@ test("loaded values keep the same map until one is loaded, dropped or replaced, 
   assert.equal(loadedValues(cache, [AGE], withAges).get(AGE.key), newer)
 })
 
-test("only feature sources have values to load; the vote and the seats come with their own data", () => {
-  assert.deepEqual(featuresOf([GROUP, VOTE, AGE, SEAT]), [GROUP, AGE])
+test("only feature sources have values to load; the vote, the seats and the map come with their own data", () => {
+  assert.deepEqual(featuresOf([GROUP, VOTE, AGE, SEAT, PLACE]), [GROUP, AGE])
 })
 
 test("only features not loaded yet are fetched, and a fetch that lands after the view moved on asks for no new reading", async () => {

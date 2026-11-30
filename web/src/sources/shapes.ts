@@ -102,13 +102,5 @@ export const SEAT: SeatSource = { kind: "seat" }
 export const PLACE: PlaceSource = { kind: "place" }
 
 export function sourceKey(source: Source): string {
-  switch (source.kind) {
-    case "category":
-    case "number":
-      return source.key
-    case "vote":
-    case "seat":
-    case "place":
-      return source.kind
-  }
+  return "key" in source ? source.key : source.kind
 }

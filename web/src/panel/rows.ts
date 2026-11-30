@@ -6,7 +6,7 @@ import { coloringsOf, PAINTS, type ColorChoice } from "../paint/registry.ts"
 import { numberFormat } from "../profile/format.ts"
 import { MISSING, sourceKey, VOTE, type Data, type Numbers, type Part, type Positional, type Reading, type Shape, type Source, type SourceKind, type VoteSource } from "../sources/shapes.ts"
 import { partNoun } from "../sources/views.ts"
-import { mainOf, type View } from "../view/view.ts"
+import { HEMICYCLE, mainOf, readsVote, type View } from "../view/view.ts"
 import type { ReadVote } from "../votes/sources.ts"
 import type { VoteId } from "../votes/voteId.ts"
 
@@ -63,6 +63,15 @@ export const PHONE_LAYOUTS: { readonly [K in SourceKind]: readonly FormsFor<K>[]
   vote: ["columns", "halfRings"],
   seat: ["hemicycle"],
   place: [],
+}
+
+// A link may ask the phone for a layout it does not offer yet: it draws the first one it offers for the same source, else the hemicycle.
+export function drawnOn(view: View, screen: Screen): View {
+  const main = view.layout.picks.main
+  const phoneForms: readonly FormName[] = PHONE_LAYOUTS[main.kind]
+  if (screen === "desktop" || phoneForms.includes(view.layout.form)) return view
+  const offered = layoutsOf(main).find(choice => phoneForms.includes(choice.form))
+  return { ...view, layout: offered === undefined || readsVote(offered) ? HEMICYCLE : offered }
 }
 
 export function panelRows({ features, order, reading, chosen, votes, screen, positions }: RowInputs): Row[] {

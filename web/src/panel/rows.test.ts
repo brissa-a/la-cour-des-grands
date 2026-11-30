@@ -24,7 +24,7 @@ import {
   VOTE_RINGS,
 } from "./fixtures.test.ts"
 import { voteId } from "../votes/voteId.ts"
-import { CHANNELS, chosenOf, choiceKey, greyedReason, holds, layoutHint, offerLabel, panelRows, PHONE_LAYOUTS, pressed, replaces, rowHint, rowKey, rowTip, unfoldedRow, type ChosenVote, type Offer, type Row, type RowKey } from "./rows.ts"
+import { CHANNELS, chosenOf, choiceKey, drawnOn, greyedReason, holds, layoutHint, offerLabel, panelRows, PHONE_LAYOUTS, pressed, replaces, rowHint, rowKey, rowTip, unfoldedRow, type ChosenVote, type Offer, type Row, type RowKey } from "./rows.ts"
 
 const rowsWith = (chosen: ChosenVote | null, reading = readerOf([])) => panelRows({ features: FEATURES, order: [GROUP.key], reading, chosen, votes: null, screen: "desktop", positions: [SEAT] })
 
@@ -87,6 +87,18 @@ test("the constituencies' head counts the constituencies of the data once the ma
   assert.deepEqual(head(readerOf([])), [])
   const map = { form: "map", picks: { main: PLACE } } as const
   assert.equal(layoutHint(map, readerOf([], null, places)(PLACE)), "Chaque député dans sa circonscription")
+})
+
+test("a link asking the phone for a layout it does not offer yet draws the first one it offers for that source, the map giving way to the hemicycle", () => {
+  const mapView: View = { scrutin: null, color: GROUP_COLOR, layout: { form: "map", picks: { main: PLACE } } }
+  const groupRings: View = { scrutin: null, color: AGE_COLOR, layout: { form: "halfRings", picks: { main: GROUP } } }
+  const voteRings: View = { scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_RINGS }
+  assert.deepEqual(drawnOn(mapView, "phone"), { ...mapView, layout: { form: "hemicycle", picks: { main: SEAT } } })
+  assert.deepEqual(drawnOn(groupRings, "phone"), { ...groupRings, layout: GROUP_COLUMNS })
+  assert.equal(drawnOn(voteRings, "phone"), voteRings)
+  assert.equal(drawnOn(DEFAULT_VIEW, "phone"), DEFAULT_VIEW)
+  assert.equal(drawnOn(mapView, "desktop"), mapView)
+  assert.equal(drawnOn(groupRings, "desktop"), groupRings)
 })
 
 test("on the phone the features keep their columns alone while the vote keeps its half rings, as before the half circle opened to features", () => {
