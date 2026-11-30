@@ -36,7 +36,7 @@ Renders: 2 at a time, 12 s each at most; a request waits 8 s for its image, then
 
 ## Checks
 
-`npm run check`, `npm run lint`, `npm test`, `npm run test:integration` (needs the front built and Chromium; draws from `test/data`, a small data root that `node test/makeDataRoot.ts <lcdg-data>/v2 <lcdg-nobg>/v2 test/data` builds; `test/deploy.test.ts` runs `deploy/deploy.sh` in scratch git repositories against fake `docker`, `npm`, `curl` and `tar`, and reads `deploy/docker-compose.yml` as `docker compose config` resolves it: the Docker CLI, no daemon), `npm run test:live` (the deployed site as crawlers see it; `LIVE_ORIGIN` defaults to `https://cour-des-grands.fr`), `npm run mutate` (on a scratch copy of `web/` and `server/`: it runs in place).
+`npm run check`, `npm run lint`, `npm test`, `npm run test:integration` (needs the front built and Chromium; draws from `test/data`, a small data root that `node test/makeDataRoot.ts <lcdg-data>/v2 <lcdg-nobg>/v2 test/data` builds; `test/deploy.test.ts` runs `deploy/deploy.sh` in scratch git repositories against fake `docker`, `npm`, `curl` and `tar`, and reads `deploy/docker-compose.yml` as `docker compose config` resolves it: the Docker CLI, no daemon; `test/deployStaging.test.ts` does the same for `deploy/deploy-staging.sh` and `deploy/docker-compose.staging.yml`), `npm run test:live` (the deployed site as crawlers see it; `LIVE_ORIGIN` defaults to `https://cour-des-grands.fr`), `npm run mutate` (on a scratch copy of `web/` and `server/`: it runs in place).
 
 ## Deploy
 
@@ -60,3 +60,22 @@ $compose down                                     # stop and remove the services
 Images from before the two containers (`lcdg-og:a4175637e1c1`, `lcdg-og:8f3ff62e31a4`) run as uid 1000 in one container, with the compose file of their commit. To go back to one: `$compose down`, `docker --context abysshopper volume rm lcdg_cache` (its files belong to uid 10001), then `git show 3863af3:og/deploy/docker-compose.yml > /tmp/lcdg-before.yml && LCDG_TAG=8f3ff62e31a4 docker --context abysshopper compose -f /tmp/lcdg-before.yml up -d --no-build`.
 
 On a first deploy Traefik asks Let's Encrypt for the certificate; if that attempt fails, it only retries on its next configuration change: `LCDG_TAG=<current tag> $compose up -d --no-build --force-recreate` gives it one.
+
+## Staging
+
+`deploy/deploy-staging.sh --run [<commit>]` deploys a commit that a branch of origin holds, `HEAD` by default, to https://lcdg.kxv.fr: the compose project `lcdg-staging` (`deploy/docker-compose.staging.yml`), whose `lcdg-staging-server` and `lcdg-staging-chromium` have their own render cache and capture network, production's routes and limits but a tenth of its burst on `/data/`, `X-Robots-Tag: noindex, nofollow` on every answer, and a quarter of the CPU weight, so that production goes first. It mounts `lcdg-data` read-only and runs no pipeline: no nightly run, no ntfy token nor Anthropic key. Its limit: it serves production's data as `main`'s pipeline writes it, so a change of the data's format cannot be tried there.
+
+It asks origin which commits its branches hold (the local `origin/*` refs do not count), refuses a commit older than `server/`, builds the front and the image `lcdg-staging-server:<commit>` from the commit's files with this checkout's `docker-compose.staging.yml` in place of the commit's, checks with that image that it can serve the version `current.json` names (`LCDG_ALLOW_OLDER_VERSION=1` as for production), starts the project, then checks `https://lcdg.kxv.fr/healthz`, the `X-Robots-Tag` of a page and of the data, and runs the commit's `npm run test:live` against it. It never names the project `lcdg`, and creates or removes no volume.
+
+```sh
+staging="docker --context abysshopper compose --project-name lcdg-staging -f server/deploy/docker-compose.staging.yml"
+$staging logs --tail 50 lcdg-staging-server
+$staging down                                                # lcdg.kxv.fr then answers 404; lcdg-data stays, it is production's
+docker --context abysshopper image ls lcdg-staging-server   # each staging deploy leaves its image there
+```
+
+### Confirmations
+
+`deploy-staging.sh` (helpers in `deploy/confirm.sh`, the guarded-scripts skill's copy, unchanged) prints each command before running it, with its real values and a sentence saying what it does. A read runs at once. A write asks `WRITE. Type 'yes' to run, 'no' to stop:`: only `yes` then Enter runs it, `no` or `n` stops the script there, with what follows not run; it is repeatable, so run it again. Any other answer asks again, `y` included; Ctrl-D stops and Ctrl-C interrupts, the terminal settings restored either way. Keys typed before a prompt, or an extra Enter after an answer, are discarded. Run without arguments it writes nothing and shows its usage; without a terminal and without `--yes` it stops before its first command. With `--yes` instead of `--run`, every write runs without asking, still shown and marked `WRITE (--yes): running`, without a terminal too (the commands then go to stderr); Claude runs it that way only after your explicit go for that run.
+
+The writes are the build of the image on the box and the start of `lcdg-staging`. Everything else is read-only: git (`ls-remote`, `fetch` into `origin/*`, `rev-parse`, `rev-list`, `ls-tree`, `archive`), the front's build in a temporary folder, `docker network inspect` and `volume inspect`, the data check in a container removed once done (no network, the volume read-only), `compose ps`, the curl probes and the live test.

@@ -129,15 +129,6 @@ services:
       - traefik.http.middlewares.lcdg-www-redirect.redirectregex.regex=^https?://[^/]+/(.*)
       - traefik.http.middlewares.lcdg-www-redirect.redirectregex.replacement=https://cour-des-grands.fr/$${1}
       - traefik.http.middlewares.lcdg-www-redirect.redirectregex.permanent=true
-      # The first address of the v2, robots included: a 302 until the switch has held a week, so a rollback leaves no redirect in browsers' caches.
-      - traefik.http.routers.lcdg-kxv.rule=Host(`lcdg.kxv.fr`)
-      - traefik.http.routers.lcdg-kxv.entrypoints=websecure
-      - traefik.http.routers.lcdg-kxv.tls.certresolver=le
-      - traefik.http.routers.lcdg-kxv.service=lcdg
-      - traefik.http.routers.lcdg-kxv.middlewares=lcdg-kxv-redirect
-      - traefik.http.middlewares.lcdg-kxv-redirect.redirectregex.regex=^https?://[^/]+/(.*)
-      - traefik.http.middlewares.lcdg-kxv-redirect.redirectregex.replacement=https://cour-des-grands.fr/$${1}
-      - traefik.http.middlewares.lcdg-kxv-redirect.redirectregex.permanent=false
 
   # Chromium runs without its own sandbox (Playwright's default): Docker's seccomp profile denies the user namespaces
   # it needs. So it runs here, on an internal network that reaches nothing but lcdg-server: no Internet, no Traefik, no other project.
