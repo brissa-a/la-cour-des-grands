@@ -20,6 +20,14 @@ export function revealShift(target: Rect, stage: Rect, fixed: readonly Rect[]): 
 
 const ORIGIN = { x: 0, y: 0 }
 
+export type Focus = { readonly target: Rect; readonly byKeyboard: boolean }
+
+// A press of the mouse would otherwise move its button from under the pointer before the click; an overlay with no size stays nowhere.
+export function focusReveal(zoomedIn: boolean, { target, byKeyboard }: Focus, stage: Rect, fixed: readonly Rect[]): Point | null {
+  if (!zoomedIn || !byKeyboard) return null
+  return revealShift(target, stage, fixed.filter(rect => rect.right > rect.left && rect.bottom > rect.top))
+}
+
 function clearOf(box: Rect, free: Rect, fixed: readonly Rect[]): Point | null {
   if (box.right - box.left > free.right - free.left || box.bottom - box.top > free.bottom - free.top) return null
   const xs = [0, ...fixed.flatMap(rect => [rect.left - PAD - box.right, rect.right + PAD - box.left])]

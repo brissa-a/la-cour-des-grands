@@ -19,7 +19,7 @@ import { Stage } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
 import { SideLegend } from "./layout/SideLegend.tsx"
 import { drawnEmptySeats, highlightOf, sideLegendOf } from "./layout/sideLegend.ts"
-import { revealShift } from "./layout/reveal.ts"
+import { focusReveal } from "./layout/reveal.ts"
 import { useBlockFit } from "./layout/useBlockFit.ts"
 import { VoteHeader } from "./layout/VoteHeader.tsx"
 import { VoteLine } from "./layout/VoteLine.tsx"
@@ -168,7 +168,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const framing = useStageFrame(svgRef, screen, figureArea)
   const frame = framing.kind === "fitted" ? framing.frame : null
   const zoom = useMemo<ZoomInput>(
-    () => ({ screen, room: frame && zoomRoom(frame, fit), carried: textsRef, control: zoomControl, onZoomed: setZoomedIn }),
+    () => ({ screen, room: frame && zoomRoom(frame, fit), carried: textsRef, textScale: fit?.block.scale ?? 1, control: zoomControl, onZoomed: setZoomedIn }),
     [screen, frame, fit],
   )
 
@@ -313,9 +313,10 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const revealFocused = ({ target }: FocusEvent) => {
     const stage = svgRef.current?.getBoundingClientRect()
     const controls = controlsRef.current?.getBoundingClientRect()
-    if (!zoomedIn || !stage || !controls || !(target instanceof HTMLElement) || !target.matches(":focus-visible")) return
-    const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect()).filter(rect => rect.width > 0 && rect.height > 0)
-    const shift = revealShift(target.getBoundingClientRect(), stage, [controls, ...overlays])
+    if (!stage || !controls || !(target instanceof HTMLElement)) return
+    const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect())
+    const focus = { target: target.getBoundingClientRect(), byKeyboard: target.matches(":focus-visible") }
+    const shift = focusReveal(zoomedIn, focus, stage, [controls, ...overlays])
     if (shift) zoomControl.current?.slide(shift)
   }
 

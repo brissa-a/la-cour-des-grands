@@ -4,7 +4,7 @@ interface GestureEvent extends UIEvent {
   readonly clientY: number
 }
 
-interface SVGSVGElementEventMap {
+interface GlobalEventHandlersEventMap {
   gesturestart: GestureEvent
   gesturechange: GestureEvent
   gestureend: GestureEvent

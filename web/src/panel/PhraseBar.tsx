@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
 import type { FixedWord, MenuWord, Phrase, PhraseOption } from "./phrase.ts"
-import { menuKey, openingFocus, shiftInto } from "./phraseMenu.ts"
+import { keepInStage } from "../layout/placePopups.ts"
+import { menuKey, openingFocus } from "./phraseMenu.ts"
 import type { Offer } from "./rows.ts"
 
 type SlotKey = keyof Phrase
 
 type Props = { phrase: Phrase; onPick: (offer: Offer) => void }
-
-const MENU_MARGIN = 8
 
 export function PhraseBar({ phrase, onPick }: Props) {
   const [open, setOpen] = useState<SlotKey | null>(null)
@@ -99,7 +98,7 @@ function MenuSlot({ word, after, open, onToggle, onClose, onPick }: SlotProps) {
       {open && (
         <>
           <button type="button" className="phrase-back" tabIndex={-1} aria-label="Fermer le menu" onClick={close} />
-          <div className="phrase-menu" role="menu" aria-label={word.title} ref={menu} onKeyDown={onKeyDown}>
+          <div className="phrase-menu" data-popup="" role="menu" aria-label={word.title} ref={menu} onKeyDown={onKeyDown}>
             <p className="phrase-menu-title">{word.title}</p>
             {word.options.map((option, index) => (
               <OptionItem
@@ -135,14 +134,4 @@ function OptionItem({ option, ref, onPick }: OptionProps) {
       {option.why !== null && <span className="phrase-why">{option.why}</span>}
     </button>
   )
-}
-
-// The menu's translation is drawn at the scale of the zoomed, maybe shrunk, phrase around it.
-function keepInStage(menu: HTMLElement) {
-  menu.style.translate = ""
-  const stage = menu.closest(".stage")
-  const slot = menu.parentElement
-  if (!stage || !slot) return
-  const shift = shiftInto(menu.getBoundingClientRect(), stage.getBoundingClientRect(), MENU_MARGIN)
-  if (shift !== 0) menu.style.translate = `${shift / (slot.getBoundingClientRect().width / slot.offsetWidth)}px 0`
 }

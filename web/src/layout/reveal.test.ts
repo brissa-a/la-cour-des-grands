@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { revealShift } from "./reveal.ts"
+import { focusReveal, revealShift } from "./reveal.ts"
 
 const STAGE = { left: 300, top: 0, right: 1440, bottom: 800 }
 const CONTROLS = { left: 1184, top: 620, right: 1424, bottom: 784 }
@@ -64,4 +64,19 @@ test("a word on an obstacle leaves it by its nearest side, right or below too", 
 
 test("a word as near to either side of an obstacle leaves it upwards", () => {
   assert.deepEqual(revealShift(word(600, 340, 100, 20), STAGE, [BOX]), { x: 0, y: -68 })
+})
+
+test("only a word reached with the keyboard while the figure is zoomed is revealed, not one clicked or one on the whole figure", () => {
+  const target = word(600, -400)
+  assert.deepEqual(focusReveal(true, { target, byKeyboard: true }, STAGE, [CONTROLS]), { x: 0, y: 416 })
+  assert.equal(focusReveal(true, { target, byKeyboard: false }, STAGE, [CONTROLS]), null)
+  assert.equal(focusReveal(false, { target, byKeyboard: true }, STAGE, [CONTROLS]), null)
+})
+
+test("an overlay with no width or no height, like an empty bottom strip, does not push a word aside", () => {
+  const target = word(500, 300)
+  const flat = { left: 400, top: 320, right: 800, bottom: 320 }
+  const thin = { left: 540, top: 200, right: 540, bottom: 400 }
+  assert.equal(focusReveal(true, { target, byKeyboard: true }, STAGE, [CONTROLS, flat, thin]), null)
+  assert.deepEqual(focusReveal(true, { target, byKeyboard: true }, STAGE, [CONTROLS, { ...flat, bottom: 321 }]), { x: 0, y: -26 })
 })

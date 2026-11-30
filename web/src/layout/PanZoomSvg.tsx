@@ -3,7 +3,8 @@ import { useConfig } from "../config/useConfig.ts"
 import type { Screen } from "../forms/form.ts"
 import type { Point } from "../preview/placement.ts"
 import { glideAt, glideEnds, readWheel, retarget, type Glide, type WheelKind } from "./wheelZoom.ts"
-import { clamp, doubleClickZoom, followingRoom, onStage, scaleRange, slid, STEP_MS, WHOLE_VIEW, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
+import { placePopups } from "./placePopups.ts"
+import { carriedStyle, clamp, doubleClickZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
 
 const DRAG_THRESHOLD_PX = 4
 const WHEEL_END_MS = 150
@@ -20,18 +21,19 @@ export type PointerHandlers = {
 // `slide` moves the zoomed view by as many screen pixels, past the edges of its room.
 export type ZoomControl = { readonly by: (logFactor: number, client: Point) => void; readonly whole: (client: Point) => void; readonly slide: (by: Point) => void }
 
-// `carried` is laid out over the svg, in the stage's pixels, and zooms with the figure.
+// `carried` is laid out over the svg, in the stage's pixels, and zooms with the figure; its texts are drawn at `textScale`.
 export type ZoomInput = {
   readonly screen: Screen
   readonly room: ZoomRoom | null
   readonly carried: RefObject<HTMLElement | null>
+  readonly textScale: number
   readonly control: RefObject<ZoomControl | null>
   readonly onZoomed: (zoomedIn: boolean) => void
 }
 
 type Props = PointerHandlers & { viewBox: string; svgRef: RefObject<SVGSVGElement | null>; zoom: ZoomInput; children: ReactNode }
 
-export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, control, onZoomed }, children, onHover, onLeave, onDown, onTap, onGesture, hits }: Props) {
+export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, textScale, control, onZoomed }, children, onHover, onLeave, onDown, onTap, onGesture, hits }: Props) {
   const groupRef = useRef<SVGGElement>(null)
   const view = useRef<ZoomView>(WHOLE_VIEW)
   const shownZoomedIn = useRef(false)
@@ -39,8 +41,8 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, con
   const pointers = useRef(new Map<number, { client: Point; start: Point }>())
   const dragged = useRef(false)
   const zoom = useConfig(config => config.zoom)
-  const latest = useRef({ onGesture, onZoomed, zoom, bounds: { screen, room } })
-  latest.current = { onGesture, onZoomed, zoom, bounds: { screen, room } }
+  const latest = useRef({ onGesture, onZoomed, zoom, textScale, bounds: { screen, room } })
+  latest.current = { onGesture, onZoomed, zoom, textScale, bounds: { screen, room } }
   const roomShown = useRef<ZoomRoom | null>(null)
 
   const toSvg = (client: Point): Point => {
@@ -54,15 +56,11 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, con
     const svg = svgRef.current
     const toScreen = svg?.getScreenCTM()
     if (!element || !svg || !toScreen) return
-    if (view.current === WHOLE_VIEW) {
-      element.style.transform = ""
-      element.style.removeProperty("--unzoom")
-      return
-    }
     const box = svg.getBoundingClientRect()
-    const { x, y, scale } = onStage(view.current, { scale: toScreen.a, origin: { x: toScreen.e - box.left, y: toScreen.f - box.top } })
-    element.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
-    element.style.setProperty("--unzoom", String(1 / scale))
+    const { transform, unzoom } = carriedStyle(view.current, toScreen, { x: box.left, y: box.top }, latest.current.textScale)
+    element.style.transform = transform
+    element.style.setProperty("--unzoom", String(unzoom))
+    placePopups(element)
   }
 
   const apply = () => {
@@ -85,11 +83,12 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, con
     view.current = followingRoom(view.current, roomShown.current, { screen, room })
     roomShown.current = room
     apply()
-  }, [screen, room])
+  }, [screen, room, textScale])
 
   useEffect(() => {
     const svg = svgRef.current
     if (!svg) return
+    const targets: readonly GlobalEventHandlers[] = carried.current ? [svg, carried.current] : [svg]
     let anchor: Point = { x: 0, y: 0 }
     let pending = 0
     let frame: number | undefined
@@ -173,11 +172,10 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, con
       by: (logFactor, client) => step(client, to => to + logFactor),
       whole: client => step(client, () => Math.log(WHOLE_VIEW.scale)),
       slide: by => {
-        if (!zoomedIn(view.current)) return
-        const from = toSvg({ x: 0, y: 0 })
-        const to = toSvg(by)
+        const next = nudged(view.current, by, svgRef.current?.getScreenCTM()?.a ?? 0)
+        if (next === view.current) return
         glide.current = null
-        view.current = { x: view.current.x + to.x - from.x, y: view.current.y + to.y - from.y, scale: view.current.scale }
+        view.current = next
         apply()
       },
     }
@@ -206,20 +204,24 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, con
       releaseAfter(WHEEL_END_MS)
     }
 
-    svg.addEventListener("wheel", onWheel, { passive: false })
-    svg.addEventListener("gesturestart", onGestureStart)
-    svg.addEventListener("gesturechange", onGestureChange)
-    svg.addEventListener("gestureend", onGestureEnd)
+    for (const target of targets) {
+      target.addEventListener("wheel", onWheel, { passive: false })
+      target.addEventListener("gesturestart", onGestureStart)
+      target.addEventListener("gesturechange", onGestureChange)
+      target.addEventListener("gestureend", onGestureEnd)
+    }
     return () => {
       control.current = null
       clearTimeout(ending)
       if (frame !== undefined) cancelAnimationFrame(frame)
-      svg.removeEventListener("wheel", onWheel)
-      svg.removeEventListener("gesturestart", onGestureStart)
-      svg.removeEventListener("gesturechange", onGestureChange)
-      svg.removeEventListener("gestureend", onGestureEnd)
+      for (const target of targets) {
+        target.removeEventListener("wheel", onWheel)
+        target.removeEventListener("gesturestart", onGestureStart)
+        target.removeEventListener("gesturechange", onGestureChange)
+        target.removeEventListener("gestureend", onGestureEnd)
+      }
     }
-  }, [])
+  }, [screen])
 
   const centroidAndSpread = (): { center: Point; spread: number } => {
     const points = [...pointers.current.values()].map(p => p.client)

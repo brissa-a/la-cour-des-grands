@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { FEATURES, readerOf } from "./fixtures.test.ts"
 import type { PhraseOption } from "./phrase.ts"
-import { menuKey, openingFocus, shiftInto } from "./phraseMenu.ts"
+import { menuKey, openingFocus } from "./phraseMenu.ts"
 import { panelRows } from "./rows.ts"
 
 const OFFER = panelRows({ features: FEATURES, order: [], reading: readerOf([]), chosen: null, votes: null, screen: "desktop" })[0]?.color[0] ?? assert.fail("no colour offer")
@@ -44,18 +44,4 @@ test("Escape closes the menu, other keys leave it to the browser, and a menu wit
   assert.deepEqual(moves(3, "Enter"), { kind: "none" })
   assert.deepEqual(moves(3, "Tab"), { kind: "none" })
   for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) assert.deepEqual(menuKey([off("a")], null, key), { kind: "none" })
-})
-
-test("a menu that runs past the stage edge, less its margin, is shifted back in, and one that fits stays put", () => {
-  const stage = { left: 0, right: 1000 }
-  assert.equal(shiftInto({ left: 100, right: 300 }, stage, 8), 0)
-  assert.equal(shiftInto({ left: 792, right: 992 }, stage, 8), 0)
-  assert.equal(shiftInto({ left: 900, right: 1100 }, stage, 8), -108)
-  assert.equal(shiftInto({ left: -50, right: 150 }, stage, 8), 58)
-  assert.equal(shiftInto({ left: 4, right: 204 }, { left: 0, right: 1000 }, 8), 4)
-})
-
-test("a menu wider than the stage keeps its left edge in, so its title stays readable", () => {
-  assert.equal(shiftInto({ left: 100, right: 1200 }, { left: 0, right: 1000 }, 8), -92)
-  assert.equal(shiftInto({ left: -100, right: 1100 }, { left: 0, right: 1000 }, 8), 108)
 })

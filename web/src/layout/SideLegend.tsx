@@ -1,6 +1,7 @@
-import { useEffect, useState, type PointerEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react"
 import type { DeputyId } from "../data/assembly.ts"
 import type { Paint } from "../paint/paint.ts"
+import { keepInStage } from "./placePopups.ts"
 import { cardShown, usePreview, type PreviewStore } from "../preview/previewStore.ts"
 import { numberFormat } from "../profile/format.ts"
 import { DARK, keyOfDeputy, litKey, membersLit, pressedOn, rampAt, rampMark, UNVOICED, type LegendValue, type Light, type RampLegend, type SideLegend as Model } from "./sideLegend.ts"
@@ -18,12 +19,16 @@ const CAUTION_ID = "side-legend-caution"
 export function SideLegend({ legend, colorOf, store, selected, onLight }: Props) {
   const [light, setLight] = useState<Light>(DARK)
   const [info, setInfo] = useState(false)
+  const tip = useRef<HTMLParagraphElement>(null)
   const { target, card } = usePreview(store)
   const focused = target ?? (cardShown(card, selected) ? card.id : null)
   const lit = litKey(light)
 
   useEffect(() => onLight(lit === null ? null : membersLit(legend, lit)), [legend, lit, onLight])
   useEffect(() => () => onLight(null), [onLight])
+  useLayoutEffect(() => {
+    if (info && tip.current) keepInStage(tip.current)
+  }, [info])
 
   if (legend.kind === "ramp") return <Ramp legend={legend.legend} ticks={legend.ticks} colorOf={colorOf} focused={focused} selected={selected} />
 
@@ -69,7 +74,7 @@ export function SideLegend({ legend, colorOf, store, selected, onLight }: Props)
       </ul>
       {legend.kind === "vote" && legend.unvoiced === null && <p className="side-legend-note">Bon à savoir sur ce vote{infoButton}</p>}
       {legend.kind === "vote" && (
-        <p className="side-legend-tip" id={CAUTION_ID} role="note" hidden={!info}>
+        <p className="side-legend-tip" data-popup="" id={CAUTION_ID} role="note" hidden={!info} ref={tip}>
           {legend.caution}
         </p>
       )}

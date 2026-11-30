@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { doubleClickZoom, followingRoom, keyZoom, onStage, scaleRange, slid, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, zoomRoom, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
+import { carriedStyle, doubleClickZoom, followingRoom, keyZoom, nudged, onStage, scaleRange, slid, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, zoomRoom, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
 
 const CENTER = { x: 300, y: 200 }
 const DESKTOP: ZoomBounds = { screen: "desktop", room: null }
@@ -173,4 +173,23 @@ test("the zoom keys work only on the computer's figure, not on a phone or in an 
   assert.equal(keyZoom(press("+"), null, "boxed"), ZOOM_STEP)
   assert.equal(keyZoom(press("+"), null, "free"), null)
   assert.equal(keyZoom(press("-"), null, "free"), null)
+})
+
+test("the phrase and the legend zoom with the figure from the svg's own corner, their menus and notes undoing the zoom and the block's shrinking", () => {
+  const toScreen = { a: 1.5, e: 130, f: 70 }
+  assert.deepEqual(carriedStyle({ x: -10, y: -5, scale: 2 }, toScreen, { x: 100, y: 50 }, 0.5), { transform: "translate(-45px, -27.5px) scale(2)", unzoom: 1 })
+  assert.deepEqual(carriedStyle(WHOLE_VIEW, toScreen, { x: 100, y: 50 }, 0.5), { transform: "", unzoom: 2 })
+  assert.deepEqual(carriedStyle(WHOLE_VIEW, toScreen, { x: 100, y: 50 }, 1), { transform: "", unzoom: 1 })
+})
+
+test("a keyboard reveal slides the zoomed view by the screen's pixels in the svg's units, even past its room", () => {
+  const view = { x: -10, y: -5, scale: 2 }
+  assert.deepEqual(nudged(view, { x: 30, y: -12 }, 1.5), { x: 10, y: -13, scale: 2 })
+  assert.deepEqual(nudged({ x: 0, y: 0, scale: 4 }, { x: 900, y: 900 }, 1), { x: 900, y: 900, scale: 4 })
+})
+
+test("a keyboard reveal leaves the whole view, or an svg with no size on the screen, as they are", () => {
+  const view = { x: -10, y: -5, scale: 2 }
+  assert.equal(nudged(WHOLE_VIEW, { x: 30, y: -12 }, 1.5), WHOLE_VIEW)
+  assert.equal(nudged(view, { x: 30, y: -12 }, 0), view)
 })

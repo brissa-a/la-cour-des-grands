@@ -81,6 +81,25 @@ export function onStage(view: ZoomView, { scale, origin }: SvgOnStage): ZoomView
   return { x: scale * view.x + rest * origin.x, y: scale * view.y + rest * origin.y, scale: view.scale }
 }
 
+export type ScreenMatrix = { readonly a: number; readonly e: number; readonly f: number }
+
+export type CarriedStyle = { readonly transform: string; readonly unzoom: number }
+
+// The phrase and the legend over the svg follow its zoomed view; `unzoom` draws their menus and notes at their own size, the zoom and the block's
+// shrinking `textScale` undone, as in the mockup.
+export function carriedStyle(view: ZoomView, toScreen: ScreenMatrix, svgAt: Point, textScale: number): CarriedStyle {
+  const unzoom = 1 / (view.scale * textScale)
+  if (!zoomedIn(view)) return { transform: "", unzoom }
+  const { x, y, scale } = onStage(view, { scale: toScreen.a, origin: { x: toScreen.e - svgAt.x, y: toScreen.f - svgAt.y } })
+  return { transform: `translate(${x}px, ${y}px) scale(${scale})`, unzoom }
+}
+
+// A keyboard reveal moves the zoomed view by as many screen pixels, past the edges of its room.
+export function nudged(view: ZoomView, by: Point, pxPerUnit: number): ZoomView {
+  if (!zoomedIn(view) || pxPerUnit <= 0) return view
+  return { x: view.x + by.x / pxPerUnit, y: view.y + by.y / pxPerUnit, scale: view.scale }
+}
+
 export function zoomedIn(view: ZoomView): boolean {
   return view.scale > 1
 }
