@@ -65,12 +65,12 @@ import type { FeatureCache } from "./sources/values.ts"
 import { DEFAULT_COLOR_FEATURE, PANEL_ORDER, partNoun } from "./sources/views.ts"
 import type { Param } from "./param.ts"
 import { pushParam, readParam, writeParam, writeParams } from "./url.ts"
-import { HEMICYCLE, readsVote, shownView, viewParams, type ParsedView, type View } from "./view/view.ts"
+import { HEMICYCLE, readsVote, viewParams, type ParsedView, type View } from "./view/view.ts"
 import type { VotePosition } from "./votes/positions.ts"
 import { sittingOn } from "./votes/sitting.ts"
 import { voteFinder } from "./votes/voteSearch.ts"
 import { createVoteSource, type ReadVote } from "./votes/sources.ts"
-import { shownVote, useVoteView } from "./votes/useVoteView.ts"
+import { drawnVote, shownVote, useVoteView } from "./votes/useVoteView.ts"
 import { VOTES_FILE, type Vote } from "./votes/votes.ts"
 
 const NO_IDS: ReadonlySet<DeputyId> = new Set()
@@ -94,14 +94,14 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const { view, fallback: fallbackColor } = panel
   const remembered = chosenVote(panel)
   const pending = pendingIntent(panel)
-  const voteView = useVoteView(votes, remembered)
-  const voteInView = shownView(view).scrutin !== null
-  const { read: readVote, settled } = shownVote(voteView)
-  const pastSitting = useMemo(() => readVote && sittingOn(assembly, readVote.reading.roster), [assembly, readVote])
-  const sitting: Sitting = voteInView && pastSitting ? pastSitting : assembly.sitting
+  const keptVoteView = useVoteView(votes, remembered)
+  const keptVote = shownVote(keptVoteView).read
+  const voteView = drawnVote(view, keptVoteView)
+  const { read: vote, settled } = shownVote(voteView)
+  const pastSitting = useMemo(() => vote && sittingOn(assembly, vote.reading.roster), [assembly, vote])
+  const sitting: Sitting = pastSitting ?? assembly.sitting
   const drawn = useMemo(() => sitting.deputies.map(deputy => deputy.id), [sitting])
   const seats = useMemo(() => seatsOf(sitting, assembly.background), [sitting, assembly])
-  const vote = voteInView ? readVote : null
 
   const colorValues = useFeatureValues(cache, featuresOf([view.color.of]))
   const fallbackValues = useFeatureValues(cache, featuresOf([fallbackColor.of]))
@@ -180,7 +180,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const staged = useStaging(arrangement, frame, seats, drawn)
   useDrawing(
     {
-      vote: voteMissing ? "missing" : voteInView ? voteView.status : "none",
+      vote: voteMissing ? "missing" : voteView.status,
       valuesFailed: featuresOf([view.color.of, ...picksOf(view.layout)]).some(cache.failed),
       color: { wanted: chosenColored, shown: colored },
       arrangement: { wanted: arrangement, shown: staged.arrangement },
@@ -206,10 +206,10 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   }, [])
 
   useEffect(() => {
-    if (voteView.status !== "missing") return
+    if (keptVoteView.status !== "missing") return
     update(cleared(panel))
     setVoteMissing(true)
-  }, [voteView.status])
+  }, [keptVoteView.status])
 
   useEffect(() => setSide(current => besideSheet(current, sheetOpen, crowded)), [sheetOpen, crowded])
 
@@ -394,7 +394,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     writeParam("showPic", showPhotos ? null : "true")
   }
 
-  const chosen = useMemo(() => chosenOf(remembered, readVote), [remembered, readVote])
+  const chosen = useMemo(() => chosenOf(remembered, keptVote), [remembered, keptVote])
   const panelRead = useCallback(
     (source: Source) => readingOf(source, { drawn, values: panelValues, vote, seats }),
     [drawn, panelValues, vote, seats],
@@ -403,7 +403,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount, screen }),
     [features, panelRead, chosen, voteCount, screen],
   )
-  const voteDate = readVote !== null && readVote.vote.id === remembered ? readVote.vote.date : null
+  const voteDate = keptVote !== null && keptVote.vote.id === remembered ? keptVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
   const legendVote = useMemo(
     () => (colored?.reading.source.kind === "vote" && vote ? { kind: vote.vote.kind, tally: vote.reading.tally } : null),
@@ -420,7 +420,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const panelDeputy = panelId === null ? undefined : (sitting.byId.get(panelId) ?? assembly.people.get(panelId))
   const panelOutOfView = panelDeputy === undefined ? null : outOfView(panelDeputy, sitting, vote)
   const colorsVote = colored.reading.source.kind === "vote"
-  const outcome = chrome.kind === "capture" && voteInView && voteView.status === "ready" ? voteView.labels.result[voteView.read.vote.result] : null
+  const outcome = chrome.kind === "capture" && voteView.status === "ready" ? voteView.labels.result[voteView.read.vote.result] : null
   const layoutGlyph = FORMS[staged.arrangement?.form ?? HEMICYCLE.form].glyph
   const folded = side !== "open"
   const searchingVote = phone && viewSheet.kind === "searching"
@@ -428,7 +428,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const openSheet = selected !== null && panelDeputy ? { name: `${panelDeputy.first_name} ${panelDeputy.last_name}`, onClose: close } : null
   const pastComposition = vote && pastSitting ? composition(vote.vote.date, pastSitting.emptySeats.length) : null
   const voteHeader = (docked: boolean) =>
-    voteInView &&
     voteView.status !== "none" && (
       <VoteHeader
         view={voteView}
@@ -529,7 +528,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     return (
       <div className="app">
         <main className="stage">
-          {chrome.title && voteInView && voteView.status !== "none" && <VoteLine view={voteView} />}
+          {chrome.title && voteView.status !== "none" && <VoteLine view={voteView} />}
           {stage}
           <div className="stage-bottom">
             {legend}

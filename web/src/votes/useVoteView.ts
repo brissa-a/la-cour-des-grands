@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { shownView, type View } from "../view/view.ts"
 import type { ReadVote, VoteSource } from "./sources.ts"
 import type { VoteId } from "./voteId.ts"
 import type { VoteLabels } from "./votes.ts"
@@ -25,6 +26,12 @@ export function shownVote(view: VoteView): ShownVote {
     case "failed":
       return { read: null, settled: true }
   }
+}
+
+const NOT_DRAWN: VoteView = { status: "none" }
+
+export function drawnVote(view: View, kept: VoteView): VoteView {
+  return shownView(view).scrutin === null ? NOT_DRAWN : kept
 }
 
 type Settled = { id: VoteId; view: Exclude<VoteView, { status: "none" | "loading" }> }
