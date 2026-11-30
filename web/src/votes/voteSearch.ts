@@ -52,7 +52,7 @@ export function matchStrength(match: VoteMatch): number {
   return match.score / (match.ref.major ? MAJOR_WEIGHT : 1)
 }
 
-function latestMajors(votes: readonly Vote[]): Vote[] {
+export function latestMajors(votes: readonly Vote[]): Vote[] {
   return votes.filter(vote => vote.major).sort(newestFirst)
 }
 

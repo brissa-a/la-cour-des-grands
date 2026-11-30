@@ -13,7 +13,7 @@ import { searchVotes, type VoteFinder, type VoteMatch } from "../votes/voteSearc
 import type { Vote } from "../votes/votes.ts"
 import { addCommunes, createDeputySearch, type DeputyMatch, type DeputyResult } from "./deputySearch.ts"
 import { Highlight } from "./Highlight.tsx"
-import { aboveStage, fieldButton, placeholderOf, resultsShown, type SearchPlace } from "./place.ts"
+import { aboveStage, fieldButton, placeholderOf, resultsShown, searchesVotes, searchLabel, type SearchPlace } from "./place.ts"
 import { votesFirst } from "./sections.ts"
 import { VoteResult } from "./VoteResult.tsx"
 
@@ -44,6 +44,7 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
   const [voteResults, setVoteResults] = useState<VoteMatch[]>([])
   const [votesOnTop, setVotesOnTop] = useState(false)
   const [open, setOpen] = useState(false)
+  const withVotes = searchesVotes(place.kind)
   const wrapper = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const boundaryMeters = useConfig(config => config.address.boundaryMeters)
@@ -63,13 +64,13 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
     const timeout = setTimeout(() => {
       const searched = query.trim() !== ""
       const deputies = searched ? index.search(query).slice(0, MAX_RESULTS) : []
-      const found = searched && votes.status === "ready" ? searchVotes(votes.finder.search, query).slice(0, MAX_VOTES) : []
+      const found = searched && withVotes && votes.status === "ready" ? searchVotes(votes.finder.search, query).slice(0, MAX_VOTES) : []
       setResults(deputies)
       setVoteResults(found)
       setVotesOnTop(votes.status === "ready" && votesFirst(query, index, deputies[0], votes.finder.search, found))
     }, DEBOUNCE_MS)
     return () => clearTimeout(timeout)
-  }, [query, index, communesState, votes])
+  }, [query, index, communesState, votes, withVotes])
 
   const imprecise = pick?.outcome?.kind === "imprecise" ? pick.outcome : null
   useEffect(() => {
@@ -93,7 +94,7 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
 
   const onFocus = () => {
     setOpen(true)
-    loadVotes()
+    if (withVotes) loadVotes()
     if (communesState !== "idle") return
     setCommunesState("loading")
     loadCommunes()
@@ -190,7 +191,7 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
       type="search"
       autoComplete="off"
       placeholder={placeholderOf(place.kind, lookupSources !== null)}
-      aria-label={lookupSources ? "Rechercher un député, une adresse ou un scrutin" : "Rechercher un député, une commune ou un scrutin"}
+      aria-label={searchLabel(place.kind, lookupSources !== null)}
       value={query}
       onChange={e => setQuery(e.target.value)}
       onFocus={onFocus}
@@ -238,7 +239,7 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
           {deputyRows}
           {!votesOnTop && voteRows}
           {!addressesOnTop && addresses}
-          {!deputyRows.length && !voteRows && !addresses && <SearchTips addresses={lookupSources !== null} />}
+          {!deputyRows.length && !voteRows && !addresses && <SearchTips addresses={lookupSources !== null} votes={withVotes} />}
         </div>
       )}
     </div>
@@ -308,7 +309,7 @@ function mostMatchedFirst(values: string[]): string[] {
   return [...counts].sort((a, b) => b[1] - a[1]).map(([value]) => value)
 }
 
-function SearchTips({ addresses }: { addresses: boolean }) {
+function SearchTips({ addresses, votes }: { addresses: boolean; votes: boolean }) {
   return (
     <div className="search-tips">
       Vous pouvez rechercher les députés par :
@@ -320,7 +321,7 @@ function SearchTips({ addresses }: { addresses: boolean }) {
         <li>numéro de circonscription ;</li>
         <li>groupe politique ou sigle.</li>
       </ul>
-      <p className="search-tips-votes">Et les scrutins par les mots de leur objet, votes majeurs en tête.</p>
+      {votes && <p className="search-tips-votes">Et les scrutins par les mots de leur objet, votes majeurs en tête.</p>}
       {addresses && "L'adresse saisie est envoyée au service de géocodage de l'IGN (Géoplateforme) ; ce site ne la conserve pas."}
     </div>
   )

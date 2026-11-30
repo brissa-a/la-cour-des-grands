@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { aboveStage, fieldButton, placeholderOf, resultsShown, type OpenSheet, type SearchPlace } from "./place.ts"
+import { aboveStage, fieldButton, placeholderOf, resultsShown, searchesVotes, searchLabel, type OpenSheet, type SearchPlace } from "./place.ts"
 
 test("the floating search offers deputies, communes and addresses, and the phone's keeps its old text with votes", () => {
   assert.equal(placeholderOf("floating", true), "Député, commune ou adresse")
@@ -51,3 +51,15 @@ export const impossible: readonly SearchPlace[] = [
   // @ts-expect-error a floating search that does not say whether a sheet is open
   { kind: "floating" },
 ]
+
+test("on the computer the floating search no longer finds votes, which have their own panel, while the phone's still does", () => {
+  assert.equal(searchesVotes("floating"), false)
+  assert.equal(searchesVotes("phone"), true)
+})
+
+test("the search field is named for what it finds: votes only on the phone, addresses only when they can be looked up", () => {
+  assert.equal(searchLabel("floating", true), "Rechercher un député, une commune ou une adresse")
+  assert.equal(searchLabel("floating", false), "Rechercher un député ou une commune")
+  assert.equal(searchLabel("phone", true), "Rechercher un député, une adresse ou un scrutin")
+  assert.equal(searchLabel("phone", false), "Rechercher un député, une commune ou un scrutin")
+})

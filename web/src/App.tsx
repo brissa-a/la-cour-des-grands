@@ -32,15 +32,16 @@ import { useMediaQuery } from "./layout/useMediaQuery.ts"
 import { keyZoom, zoomRoom } from "./layout/zoom.ts"
 import type { Paint } from "./paint/paint.ts"
 import { colorWith, type Colored } from "./paint/registry.ts"
+import { flagSettings, isSettingsShortcut, settingsFlagged, type FlagStorage } from "./config/access.ts"
 import { ConfigButton, ConfigPanel } from "./config/ConfigPanel.tsx"
 import { useConfig } from "./config/useConfig.ts"
-import { FeaturePanel } from "./panel/FeaturePanel.tsx"
 import { PhoneDock } from "./panel/PhoneDock.tsx"
 import { phraseOf } from "./panel/phrase.ts"
 import { PhraseBar } from "./panel/PhraseBar.tsx"
 import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
-import { besideSheet, toggled, votesCloseSheet, type Side } from "./panel/side.ts"
+import { besideSheet, CROWDED, toggled, unfoldClosesSheet, type Side } from "./panel/side.ts"
 import { useSheet } from "./panel/useSheet.ts"
+import { VotesPanel } from "./panel/VotesPanel.tsx"
 import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, type Press, type ViewState } from "./panel/viewState.ts"
 import { composition } from "./panel/summary.ts"
 import { undrawnNotes } from "./panel/voteTexts.ts"
@@ -79,8 +80,6 @@ const NO_PHOTOS: readonly string[] = []
 const UNPLACED = { visibility: "hidden" } as const
 const PANEL_HISTORY_STATE = { panel: true }
 const PHONE = "(max-width: 759px)"
-// Below this width the side panel and the deputy sheet together would leave the drawing under 480 px.
-const CROWDED = "(max-width: 1159px)"
 const TOUCH_ONLY = "(hover: none)"
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 
@@ -136,6 +135,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const photos = useMemo(() => (showPhotos ? sitting.deputies.flatMap(deputy => (deputy.photo ? [deputy.photo] : [])) : NO_PHOTOS), [showPhotos, sitting])
   const [officialPages, setOfficialPages] = useState<ReadonlyMap<DeputyId, string>>(new Map())
   const [configOpen, setConfigOpen] = useState(false)
+  const [settingsShown, setSettingsShown] = useState(() => settingsFlagged(browserStorage()))
   const lookupSources = useMemo(() => createLookupSources(assembly.catalog, read), [assembly, read])
   const communes = useCallback(() => loadCommunes(read), [read])
   const [addressContext, setAddressContext] = useState<Located | null>(null)
@@ -148,7 +148,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const [voteMissing, setVoteMissing] = useState(initial.voteDropped)
   const sheetOpen = selected !== null
   const [side, setSide] = useState<Side>(() => besideSheet("open", sheetOpen, crowded))
-  const [voteEditing, setVoteEditing] = useState(false)
+  const [voteAsk, setVoteAsk] = useState(0)
   const [viewSheet, onViewSheet] = useSheet()
   const svgRef = useRef<SVGSVGElement>(null)
   const phraseRef = useRef<HTMLDivElement>(null)
@@ -214,10 +214,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   useEffect(() => setSide(current => besideSheet(current, sheetOpen, crowded)), [sheetOpen, crowded])
 
   useEffect(() => {
-    if (phone) setVoteEditing(false)
-  }, [phone])
-
-  useEffect(() => {
     if (sheetOpen || !phone) onViewSheet({ kind: "close" })
   }, [sheetOpen, phone, onViewSheet])
 
@@ -275,17 +271,26 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     return press
   }
 
-  const pickInPhrase = (offer: Offer) => {
-    const { state, asksVote } = opted(panel, offer)
-    update(state)
-    if (!asksVote) return
-    if (votesCloseSheet(side)) {
+  const unfold = () => {
+    if (unfoldClosesSheet(side)) {
       close()
       // history.back() closes the sheet only at popstate; until then the unfolded panel and the sheet would squeeze the figure together.
       setSelected(null)
     }
     setSide("open")
-    setVoteEditing(true)
+  }
+
+  const toggleSide = () => {
+    if (side === "open") setSide(toggled(side))
+    else unfold()
+  }
+
+  const pickInPhrase = (offer: Offer) => {
+    const { state, asksVote } = opted(panel, offer)
+    update(state)
+    if (!asksVote) return
+    unfold()
+    setVoteAsk(ask => ask + 1)
   }
 
   useEffect(() => {
@@ -326,6 +331,18 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       if (step === null) return
       e.preventDefault()
       zoomBy(step)
+    }
+    addEventListener("keydown", onKeyDown)
+    return () => removeEventListener("keydown", onKeyDown)
+  })
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!isSettingsShortcut(e)) return
+      e.preventDefault()
+      const shown = flagSettings(browserStorage(), !settingsShown)
+      setSettingsShown(shown)
+      if (!shown) setConfigOpen(false)
     }
     addEventListener("keydown", onKeyDown)
     return () => removeEventListener("keydown", onKeyDown)
@@ -449,11 +466,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       <ConfigButton open={configOpen} onToggle={toggleConfig} />
     </div>
   )
-  const config = (
-    <div className="control-row config-row">
-      <ConfigButton open={configOpen} onToggle={toggleConfig} />
-    </div>
-  )
   const search = (place: SearchPlace) => (
     <Search
       assembly={assembly}
@@ -544,24 +556,19 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   return (
     <div className={classes}>
       {!phone && (
-        <FeaturePanel
-          view={view}
-          rows={rows}
-          chosen={chosen}
-          pending={pending}
+        <VotesPanel
           folded={folded}
-          composition={pastComposition}
-          read={panelRead}
-          voteDetails={!folded && voteHeader(true)}
-          bottom={config}
           finder={finder}
           voteCount={voteCount}
-          voteEditing={voteEditing}
-          onVoteEditing={setVoteEditing}
-          onPress={pressOffer}
-          onPickVote={pickVote}
-          onClearVote={clearVote}
-          onFold={() => setSide(toggled)}
+          chosen={remembered}
+          kept={keptVote?.vote ?? null}
+          voteDetails={!folded && voteHeader(true)}
+          composition={pastComposition}
+          ask={voteAsk}
+          footer={<Footer generated={assembly.catalog.generated} settings={settingsShown && <ConfigButton open={configOpen} onToggle={toggleConfig} />} />}
+          onPick={pickVote}
+          onDrop={clearVote}
+          onFold={toggleSide}
         />
       )}
       <main className="stage" inert={searchingVote}>
@@ -651,7 +658,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
         />
       )}
       {phone ? search({ kind: "phone", inert: searchingVote }) : search({ kind: "floating", sheet: openSheet })}
-      <Footer />
     </div>
   )
 }
@@ -680,4 +686,14 @@ function deputyInUrl(assembly: Assembly): DeputyId | null {
 
 function isPanelHistoryEntry(state: unknown): boolean {
   return typeof state === "object" && state !== null && "panel" in state && state.panel === true
+}
+
+const NO_STORAGE: FlagStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+
+function browserStorage(): FlagStorage {
+  try {
+    return localStorage
+  } catch {
+    return NO_STORAGE
+  }
 }

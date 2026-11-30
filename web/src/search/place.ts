@@ -10,6 +10,16 @@ export function placeholderOf(place: SearchPlace["kind"], addresses: boolean): s
   return addresses ? "Député, commune ou adresse" : "Député ou commune"
 }
 
+// On the computer the votes have their own panel; the phone's search keeps them until its bottom sheet.
+export function searchesVotes(place: SearchPlace["kind"]): boolean {
+  return place === "phone"
+}
+
+export function searchLabel(place: SearchPlace["kind"], addresses: boolean): string {
+  if (place === "phone") return addresses ? "Rechercher un député, une adresse ou un scrutin" : "Rechercher un député, une commune ou un scrutin"
+  return addresses ? "Rechercher un député, une commune ou une adresse" : "Rechercher un député ou une commune"
+}
+
 export function resultsShown(place: SearchPlace["kind"], focused: boolean, query: string): boolean {
   return focused && (place === "phone" || query.trim() !== "")
 }

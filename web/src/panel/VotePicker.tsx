@@ -1,102 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
+import type { ReactNode, Ref } from "react"
 import { VoteResult } from "../search/VoteResult.tsx"
-import { useVoteFinder, useVoteResults, type FinderState } from "../votes/useVoteFinder.ts"
-import type { VoteFinder, VoteMatch } from "../votes/voteSearch.ts"
+import type { FinderState } from "../votes/useVoteFinder.ts"
+import type { VoteMatch } from "../votes/voteSearch.ts"
 import type { Vote } from "../votes/votes.ts"
 import { CloseIcon, HeadText, SearchIcon } from "./PanelParts.tsx"
 import type { ChosenVote, VoteRow } from "./rows.ts"
-import { majorsTitle, votePlaceholder } from "./voteTexts.ts"
-
-type Props = {
-  row: VoteRow
-  count: number | null
-  editing: boolean
-  finder: () => Promise<VoteFinder>
-  onEditing: (editing: boolean) => void
-  onPick: (vote: Vote) => void
-  onClear: () => void
-}
-
-export function VotePicker({ row, count, editing, finder, onEditing, onPick, onClear }: Props) {
-  const [query, setQuery] = useState("")
-  const { state, load } = useVoteFinder(finder)
-  const results = useVoteResults(state, query)
-  const wrapper = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const head = useRef<HTMLButtonElement>(null)
-  const refocus = useRef(false)
-
-  useEffect(() => {
-    if (editing) input.current?.focus()
-  }, [editing])
-
-  useEffect(() => {
-    if (!refocus.current) return
-    refocus.current = false
-    head.current?.focus()
-  })
-
-  useEffect(() => {
-    if (!editing) return
-    const close = (e: PointerEvent) => {
-      if (e.target instanceof Node && wrapper.current?.contains(e.target)) return
-      onEditing(false)
-    }
-    document.addEventListener("pointerdown", close)
-    return () => document.removeEventListener("pointerdown", close)
-  }, [editing, onEditing])
-
-  const stop = () => {
-    refocus.current = true
-    setQuery("")
-    onEditing(false)
-  }
-
-  const pick = (vote: Vote) => {
-    stop()
-    onPick(vote)
-  }
-
-  const clear = () => {
-    refocus.current = true
-    onClear()
-  }
-
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") stop()
-  }
-
-  if (!editing) {
-    const search = () => onEditing(true)
-    return row.chosen === null ? (
-      <VoteIdle row={row} ref={head} onSearch={search} />
-    ) : (
-      <VoteChosen name={row.name} chosen={row.chosen} ref={head} onChange={search} onClear={clear} />
-    )
-  }
-
-  return (
-    <div className="vote-picker" ref={wrapper}>
-      <label className="vote-search">
-        <SearchIcon />
-        <span className="visually-hidden">Chercher un scrutin</span>
-        <input
-          ref={input}
-          type="search"
-          autoComplete="off"
-          placeholder={votePlaceholder(count)}
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          onFocus={load}
-          onKeyDown={onKeyDown}
-        />
-      </label>
-      <div className="vote-picks">
-        <VotePicks state={state} query={query} results={results} onPick={pick} />
-      </div>
-    </div>
-  )
-}
+import { majorsTitle } from "./voteTexts.ts"
 
 type IdleProps = { row: VoteRow; ref?: Ref<HTMLButtonElement>; onSearch: () => void; children?: ReactNode }
 

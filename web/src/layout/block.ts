@@ -4,7 +4,7 @@ import { freeArea, inStage, type Clearance } from "./freeArea.ts"
 // From the approved mockup (v16): the legend column beside the figure, the gap between them and under the phrase, the narrowest figure drawn,
 // the steps by which the texts may shrink, and the smallest share of its largest width a figure gives up to keep its texts larger.
 export const LEGEND_WIDTH = 240
-const BESIDE = 20
+export const BESIDE = 20
 const BELOW_PHRASE = 12
 const SMALLEST_FIGURE = 200
 const TEXT_SCALES = [1, 0.95, 0.9, 0.85]
@@ -15,7 +15,7 @@ const PAD = 8
 const SLIDES = [0.5, 0.375, 0.625, 0.25, 0.75, 0.125, 0.875, 0, 1]
 const CENTRED = { x: 0.5, y: 0.5 }
 
-const MARGIN: Clearance = { x: 16, y: 16 }
+export const MARGIN: Clearance = { x: 16, y: 16 }
 
 export type BlockInputs = {
   readonly area: Rect

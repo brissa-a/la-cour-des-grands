@@ -1,0 +1,228 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { shortDate } from "../profile/format.ts"
+import { Highlight } from "../search/Highlight.tsx"
+import { useVoteFinder, useVoteResults } from "../votes/useVoteFinder.ts"
+import type { VoteId } from "../votes/voteId.ts"
+import { latestMajors, type VoteFinder, type VoteMatch } from "../votes/voteSearch.ts"
+import { voteTitle, type Vote, type VoteLabels } from "../votes/votes.ts"
+import { Chevron, CloseIcon, SearchIcon } from "./PanelParts.tsx"
+import { clipped, listNote, searchLabel, searchStatus, withFound } from "./votesList.ts"
+
+const PANEL_ID = "votes-panel"
+
+type Props = {
+  folded: boolean
+  finder: () => Promise<VoteFinder>
+  voteCount: number | null
+  chosen: VoteId | null
+  kept: Vote | null
+  voteDetails: ReactNode
+  composition: string | null
+  ask: number
+  footer: ReactNode
+  onPick: (vote: Vote) => void
+  onDrop: () => void
+  onFold: () => void
+}
+
+type FocusAfterFold = "pill" | "panel"
+
+export function VotesPanel({ folded, finder, voteCount, chosen, kept, voteDetails, composition, ask, footer, onPick, onDrop, onFold }: Props) {
+  const [query, setQuery] = useState("")
+  const { state, load } = useVoteFinder(finder)
+  const results = useVoteResults(state, query)
+  const majors = useMemo(() => (state.status === "ready" ? latestMajors(state.finder.votes) : []), [state])
+  const [found, setFound] = useState<readonly Vote[]>([])
+  const panel = useRef<HTMLElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const pill = useRef<HTMLButtonElement>(null)
+  const foldButton = useRef<HTMLButtonElement>(null)
+  const focusAfterFold = useRef<FocusAfterFold | null>(null)
+
+  useEffect(load, [])
+
+  useEffect(() => setFound(current => withFound(current, kept)), [kept])
+
+  useEffect(() => {
+    if (ask === 0) return
+    panel.current?.scrollTo({ top: 0 })
+    input.current?.focus()
+  }, [ask])
+
+  useEffect(() => {
+    const target = focusAfterFold.current
+    focusAfterFold.current = null
+    if (target === "pill") pill.current?.focus()
+    else if (target === "panel") foldButton.current?.focus()
+  }, [folded])
+
+  const fold = (then: FocusAfterFold) => {
+    focusAfterFold.current = then
+    onFold()
+  }
+
+  const pickFound = (vote: Vote) => {
+    setQuery("")
+    onPick(vote)
+  }
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape" && query !== "") setQuery("")
+  }
+
+  const searched = query.trim() !== ""
+  const status = searchStatus(state.status, query, results.length)
+  const labels = state.status === "ready" ? state.finder.labels : null
+
+  return (
+    <>
+      {folded && (
+        <button
+          ref={pill}
+          type="button"
+          className="votes-pill"
+          data-above-stage=""
+          onClick={() => fold("panel")}
+          aria-label="Déplier le panneau des votes"
+          title="Déplier le panneau des votes"
+          aria-expanded={false}
+          aria-controls={PANEL_ID}
+        >
+          <Chevron towards="right" />
+          Votes
+        </button>
+      )}
+      <aside ref={panel} id={PANEL_ID} className={`votes-panel${folded ? " folded" : ""}`} aria-label="Votes">
+        <div className="votes-head">
+          <h2>Votes</h2>
+          <button
+            ref={foldButton}
+            type="button"
+            className="icon-button"
+            onClick={() => fold("pill")}
+            aria-label="Replier le panneau des votes"
+            title="Replier le panneau des votes"
+            aria-expanded={true}
+            aria-controls={PANEL_ID}
+          >
+            <Chevron towards="left" />
+          </button>
+        </div>
+        <div className="votes-find">
+          <label className="votes-label" htmlFor="votes-query">
+            {searchLabel(voteCount)}
+          </label>
+          <div className="votes-field">
+            <SearchIcon />
+            <input
+              ref={input}
+              id="votes-query"
+              type="search"
+              autoComplete="off"
+              placeholder="N° ou mots du titre"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              onFocus={load}
+              onKeyDown={onKeyDown}
+            />
+            {query !== "" && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Effacer la recherche de vote"
+                onClick={() => {
+                  setQuery("")
+                  input.current?.focus()
+                }}
+              >
+                <CloseIcon size={18} />
+              </button>
+            )}
+          </div>
+          {status && <p className="votes-meta">{status}</p>}
+          {searched && labels && results.length > 0 && (
+            <div className="votes-hits">
+              {results.map(result => (
+                <VoteHit key={result.ref.id} result={result} labels={labels} onPick={pickFound} />
+              ))}
+            </div>
+          )}
+        </div>
+        {chosen !== null && (
+          <section className="votes-kept" aria-label="Vote choisi">
+            {voteDetails}
+            {composition && <p className="votes-meta">{composition}</p>}
+            <button type="button" className="votes-drop" onClick={onDrop}>
+              Ne plus utiliser ce vote
+            </button>
+          </section>
+        )}
+        {labels && found.length > 0 && (
+          <section className="votes-list" aria-labelledby="votes-found-title">
+            <h2 className="votes-eyebrow" id="votes-found-title">
+              Déjà trouvés
+            </h2>
+            <div className="votes-rows">
+              {found.map(vote => (
+                <VoteRow key={vote.id} vote={vote} labels={labels} chosen={vote.id === chosen} tag={`Trouvé · n° ${vote.number}`} onPick={onPick} />
+              ))}
+            </div>
+          </section>
+        )}
+        <section className="votes-list" aria-labelledby="votes-list-title">
+          <h2 className="votes-eyebrow" id="votes-list-title">
+            Grands votes
+          </h2>
+          {state.status === "ready" && <p className="votes-meta">{listNote(majors.length)}</p>}
+          {state.status === "loading" && <p className="votes-meta">Chargement des votes…</p>}
+          {state.status === "failed" && (
+            <p className="votes-meta">
+              Les votes n'ont pas pu être chargés.{" "}
+              <button type="button" className="link-button" onClick={load}>
+                Réessayer
+              </button>
+            </p>
+          )}
+          {labels && (
+            <div className="votes-rows">
+              {majors.map(vote => (
+                <VoteRow key={vote.id} vote={vote} labels={labels} chosen={vote.id === chosen} tag={null} onPick={onPick} />
+              ))}
+            </div>
+          )}
+        </section>
+        {footer}
+      </aside>
+    </>
+  )
+}
+
+type RowProps = { vote: Vote; labels: VoteLabels; chosen: boolean; tag: string | null; onPick: (vote: Vote) => void }
+
+function VoteRow({ vote, labels, chosen, tag, onPick }: RowProps) {
+  const title = voteTitle(vote)
+  return (
+    <button type="button" className={`votes-row${chosen ? " on" : ""}`} aria-pressed={chosen} title={title} onClick={() => onPick(vote)}>
+      {tag && (
+        <>
+          <span className="votes-tag">{tag}</span>{" "}
+        </>
+      )}
+      <span className={`votes-result ${vote.result}`}>{labels.result[vote.result]}</span> · {clipped(title)}{" "}
+      <span className="votes-dim">· {shortDate(vote.date)}</span>
+    </button>
+  )
+}
+
+function VoteHit({ result, labels, onPick }: { result: VoteMatch; labels: VoteLabels; onPick: (vote: Vote) => void }) {
+  const vote = result.ref
+  return (
+    <button type="button" className="votes-row" onClick={() => onPick(vote)}>
+      <span className={`votes-result ${vote.result}`}>{labels.result[vote.result]}</span> · <Highlight value={voteTitle(vote)} matches={result.matches} />{" "}
+      <span className="votes-dim">
+        · {shortDate(vote.date)} · n° {vote.number}
+        {vote.kind !== "ordinary" && ` · ${labels.kind[vote.kind].toLocaleLowerCase("fr-FR")}`}
+      </span>
+    </button>
+  )
+}
