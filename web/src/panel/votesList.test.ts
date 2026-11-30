@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { parseVotes, type Vote } from "../votes/votes.ts"
-import { clipped, listNote, searchLabel, searchStatus, withFound } from "./votesList.ts"
+import { parseVotes, voteIndex, type Vote, type VoteLabels } from "../votes/votes.ts"
+import { clipped, listNote, namedVote, searchLabel, searchStatus, withFound } from "./votesList.ts"
 
 function vote(number: number, major: boolean): Vote {
   const [parsed] = parseVotes([
@@ -25,7 +25,11 @@ function vote(number: number, major: boolean): Vote {
 test("the vote search is labelled with the number of votes it searches, in French digits, or plainly before the catalog gives it", () => {
   assert.equal(searchLabel(10175), "Chercher parmi les 10\u202f175 votes")
   assert.equal(searchLabel(null), "Chercher un vote")
+})
+
+test("the list of major votes says how many it holds, in French digits, and that the newest come first", () => {
   assert.equal(listNote(271), "Les 271 votes majeurs, du plus récent au plus ancien")
+  assert.equal(listNote(1271), "Les 1\u202f271 votes majeurs, du plus récent au plus ancien")
 })
 
 test("the vote search says nothing while empty, waits for the votes, and says when they failed or matched nothing", () => {
@@ -46,6 +50,19 @@ test("a vote the list of major votes lacks is kept among those already found, th
   assert.equal(withFound(found, vote(12, false)), found)
   assert.equal(withFound(found, vote(50, true)), found)
   assert.equal(withFound(found, null), found)
+})
+
+test("a vote kept but not shown is named from the catalog, while a shown one is left to the vote header and one the catalog lacks or has not given yet goes unnamed", () => {
+  const labels: VoteLabels = {
+    kind: { ordinary: "Scrutin ordinaire", solemn: "Scrutin solennel", censure_motion: "Motion de censure" },
+    result: { adopted: "Adopté", rejected: "Rejeté" },
+  }
+  const kept = vote(12, true)
+  const catalog = voteIndex([vote(40, true), kept], labels)
+  assert.equal(namedVote(kept.id, false, catalog), kept)
+  assert.equal(namedVote(kept.id, true, catalog), null)
+  assert.equal(namedVote(vote(50, true).id, false, catalog), null)
+  assert.equal(namedVote(kept.id, false, null), null)
 })
 
 test("a long official title is cut at a word, without its trailing punctuation, and marked as cut, while a short one is kept whole", () => {

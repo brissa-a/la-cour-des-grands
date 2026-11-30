@@ -39,7 +39,7 @@ import { PhoneDock } from "./panel/PhoneDock.tsx"
 import { phraseOf } from "./panel/phrase.ts"
 import { PhraseBar } from "./panel/PhraseBar.tsx"
 import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
-import { besideSheet, CROWDED, toggled, unfoldClosesSheet, type Side } from "./panel/side.ts"
+import { besideSheet, CROWDED, toggled, unfolded, type Side, type SideChange } from "./panel/side.ts"
 import { useSheet } from "./panel/useSheet.ts"
 import { VotesPanel } from "./panel/VotesPanel.tsx"
 import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, type Press, type ViewState } from "./panel/viewState.ts"
@@ -147,7 +147,8 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const motion: MotionPreference = useMediaQuery(REDUCED_MOTION) || chrome.kind === "capture" ? "reduced" : "full"
   const [voteMissing, setVoteMissing] = useState(initial.voteDropped)
   const sheetOpen = selected !== null
-  const [side, setSide] = useState<Side>(() => besideSheet("open", sheetOpen, crowded))
+  const room = { sheetOpen, crowded }
+  const [side, setSide] = useState<Side>(() => besideSheet("open", room))
   const [voteAsk, setVoteAsk] = useState(0)
   const [viewSheet, onViewSheet] = useSheet()
   const svgRef = useRef<SVGSVGElement>(null)
@@ -211,7 +212,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     setVoteMissing(true)
   }, [keptVoteView.status])
 
-  useEffect(() => setSide(current => besideSheet(current, sheetOpen, crowded)), [sheetOpen, crowded])
+  useEffect(() => setSide(current => besideSheet(current, { sheetOpen, crowded })), [sheetOpen, crowded])
 
   useEffect(() => {
     if (sheetOpen || !phone) onViewSheet({ kind: "close" })
@@ -271,25 +272,22 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     return press
   }
 
-  const unfold = () => {
-    if (unfoldClosesSheet(side)) {
+  const changeSide = ({ side, closesSheet }: SideChange) => {
+    if (closesSheet) {
       close()
       // history.back() closes the sheet only at popstate; until then the unfolded panel and the sheet would squeeze the figure together.
       setSelected(null)
     }
-    setSide("open")
+    setSide(side)
   }
 
-  const toggleSide = () => {
-    if (side === "open") setSide(toggled(side))
-    else unfold()
-  }
+  const toggleSide = () => changeSide(toggled(side, room))
 
   const pickInPhrase = (offer: Offer) => {
     const { state, asksVote } = opted(panel, offer)
     update(state)
     if (!asksVote) return
-    unfold()
+    changeSide(unfolded(room))
     setVoteAsk(ask => ask + 1)
   }
 
@@ -558,10 +556,12 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       {!phone && (
         <VotesPanel
           folded={folded}
+          index={votes.index}
           finder={finder}
           voteCount={voteCount}
           chosen={remembered}
           kept={keptVote?.vote ?? null}
+          shown={voteView.status !== "none"}
           voteDetails={!folded && voteHeader(true)}
           composition={pastComposition}
           ask={voteAsk}

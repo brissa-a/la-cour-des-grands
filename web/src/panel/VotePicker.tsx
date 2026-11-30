@@ -54,10 +54,10 @@ export function VotePicks({ state, query, results, onPick }: PicksProps) {
     case "ready":
       return (
         <>
-          {query.trim() === "" && <h3 className="search-section-title">{majorsTitle(state.finder.votes)}</h3>}
+          {query.trim() === "" && <h3 className="search-section-title">{majorsTitle(state.value.votes)}</h3>}
           {query.trim() !== "" && results.length === 0 && <p className="search-status">Aucun scrutin trouvé.</p>}
           {results.map(result => (
-            <VoteResult key={result.ref.id} result={result} labels={state.finder.labels} onSelect={onPick} />
+            <VoteResult key={result.ref.id} result={result} labels={state.value.labels} onSelect={onPick} />
           ))}
         </>
       )

@@ -1273,6 +1273,8 @@ mark { background: none; color: var(--accent); font-weight: 700; }
 
 .votes-kept .votes-meta { margin: 0; }
 
+.votes-named { margin: 0; font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
+
 .votes-drop { min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
 
 .votes-drop:hover { color: var(--cream); }

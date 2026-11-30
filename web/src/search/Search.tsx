@@ -64,10 +64,10 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
     const timeout = setTimeout(() => {
       const searched = query.trim() !== ""
       const deputies = searched ? index.search(query).slice(0, MAX_RESULTS) : []
-      const found = searched && withVotes && votes.status === "ready" ? searchVotes(votes.finder.search, query).slice(0, MAX_VOTES) : []
+      const found = searched && withVotes && votes.status === "ready" ? searchVotes(votes.value.search, query).slice(0, MAX_VOTES) : []
       setResults(deputies)
       setVoteResults(found)
-      setVotesOnTop(votes.status === "ready" && votesFirst(query, index, deputies[0], votes.finder.search, found))
+      setVotesOnTop(votes.status === "ready" && votesFirst(query, index, deputies[0], votes.value.search, found))
     }, DEBOUNCE_MS)
     return () => clearTimeout(timeout)
   }, [query, index, communesState, votes, withVotes])
@@ -177,7 +177,7 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
     <section className="search-section" aria-label="Scrutins">
       <h3 className="search-section-title">Scrutins</h3>
       {voteResults.map(result => (
-        <VoteResult key={result.ref.id} result={result} labels={votes.finder.labels} onSelect={selectVote} />
+        <VoteResult key={result.ref.id} result={result} labels={votes.value.labels} onSelect={selectVote} />
       ))}
     </section>
   )

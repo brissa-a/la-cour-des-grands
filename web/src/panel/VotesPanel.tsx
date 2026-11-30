@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { shortDate } from "../profile/format.ts"
 import { Highlight } from "../search/Highlight.tsx"
-import { useVoteFinder, useVoteResults } from "../votes/useVoteFinder.ts"
+import { useLoaded, useVoteFinder, useVoteResults } from "../votes/useVoteFinder.ts"
 import type { VoteId } from "../votes/voteId.ts"
 import { latestMajors, type VoteFinder, type VoteMatch } from "../votes/voteSearch.ts"
-import { voteTitle, type Vote, type VoteLabels } from "../votes/votes.ts"
+import { voteTitle, type Vote, type VoteIndex, type VoteLabels } from "../votes/votes.ts"
 import { Chevron, CloseIcon, SearchIcon } from "./PanelParts.tsx"
-import { clipped, listNote, searchLabel, searchStatus, withFound } from "./votesList.ts"
+import { clipped, listNote, namedVote, searchLabel, searchStatus, withFound } from "./votesList.ts"
 
 const PANEL_ID = "votes-panel"
 
 type Props = {
   folded: boolean
+  index: () => Promise<VoteIndex>
   finder: () => Promise<VoteFinder>
   voteCount: number | null
   chosen: VoteId | null
   kept: Vote | null
+  shown: boolean
   voteDetails: ReactNode
   composition: string | null
   ask: number
@@ -27,11 +29,12 @@ type Props = {
 
 type FocusAfterFold = "pill" | "panel"
 
-export function VotesPanel({ folded, finder, voteCount, chosen, kept, voteDetails, composition, ask, footer, onPick, onDrop, onFold }: Props) {
+export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, shown, voteDetails, composition, ask, footer, onPick, onDrop, onFold }: Props) {
   const [query, setQuery] = useState("")
+  const { state: list, load: loadList } = useLoaded(index)
   const { state, load } = useVoteFinder(finder)
   const results = useVoteResults(state, query)
-  const majors = useMemo(() => (state.status === "ready" ? latestMajors(state.finder.votes) : []), [state])
+  const majors = useMemo(() => (list.status === "ready" ? latestMajors(list.value.votes) : []), [list])
   const [found, setFound] = useState<readonly Vote[]>([])
   const panel = useRef<HTMLElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -39,7 +42,7 @@ export function VotesPanel({ folded, finder, voteCount, chosen, kept, voteDetail
   const foldButton = useRef<HTMLButtonElement>(null)
   const focusAfterFold = useRef<FocusAfterFold | null>(null)
 
-  useEffect(load, [])
+  useEffect(loadList, [])
 
   useEffect(() => setFound(current => withFound(current, kept)), [kept])
 
@@ -72,7 +75,13 @@ export function VotesPanel({ folded, finder, voteCount, chosen, kept, voteDetail
 
   const searched = query.trim() !== ""
   const status = searchStatus(state.status, query, results.length)
-  const labels = state.status === "ready" ? state.finder.labels : null
+  const catalog = list.status === "ready" ? list.value : null
+  const labels = catalog?.labels ?? null
+  const named = chosen !== null && namedVote(chosen, shown, catalog)
+  const loadSearch = () => {
+    loadList()
+    load()
+  }
 
   return (
     <>
@@ -122,7 +131,7 @@ export function VotesPanel({ folded, finder, voteCount, chosen, kept, voteDetail
               placeholder="N° ou mots du titre"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              onFocus={load}
+              onFocus={loadSearch}
               onKeyDown={onKeyDown}
             />
             {query !== "" && (
@@ -150,7 +159,7 @@ export function VotesPanel({ folded, finder, voteCount, chosen, kept, voteDetail
         </div>
         {chosen !== null && (
           <section className="votes-kept" aria-label="Vote choisi">
-            {voteDetails}
+            {shown ? voteDetails : named && labels && <VoteNamed vote={named} labels={labels} />}
             {composition && <p className="votes-meta">{composition}</p>}
             <button type="button" className="votes-drop" onClick={onDrop}>
               Ne plus utiliser ce vote
@@ -173,12 +182,12 @@ export function VotesPanel({ folded, finder, voteCount, chosen, kept, voteDetail
           <h2 className="votes-eyebrow" id="votes-list-title">
             Grands votes
           </h2>
-          {state.status === "ready" && <p className="votes-meta">{listNote(majors.length)}</p>}
-          {state.status === "loading" && <p className="votes-meta">Chargement des votes…</p>}
-          {state.status === "failed" && (
+          {list.status === "ready" && <p className="votes-meta">{listNote(majors.length)}</p>}
+          {list.status === "loading" && <p className="votes-meta">Chargement des votes…</p>}
+          {list.status === "failed" && (
             <p className="votes-meta">
               Les votes n'ont pas pu être chargés.{" "}
-              <button type="button" className="link-button" onClick={load}>
+              <button type="button" className="link-button" onClick={loadList}>
                 Réessayer
               </button>
             </p>
@@ -211,6 +220,16 @@ function VoteRow({ vote, labels, chosen, tag, onPick }: RowProps) {
       <span className={`votes-result ${vote.result}`}>{labels.result[vote.result]}</span> · {clipped(title)}{" "}
       <span className="votes-dim">· {shortDate(vote.date)}</span>
     </button>
+  )
+}
+
+function VoteNamed({ vote, labels }: { vote: Vote; labels: VoteLabels }) {
+  const title = voteTitle(vote)
+  return (
+    <p className="votes-named" title={title}>
+      <span className="votes-dim">n° {vote.number} ·</span> <span className={`votes-result ${vote.result}`}>{labels.result[vote.result]}</span> · {clipped(title)}{" "}
+      <span className="votes-dim">· {shortDate(vote.date)}</span>
+    </p>
   )
 }
 

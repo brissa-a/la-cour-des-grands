@@ -1,6 +1,7 @@
 import { numberFormat } from "../profile/format.ts"
 import type { FinderState } from "../votes/useVoteFinder.ts"
-import type { Vote } from "../votes/votes.ts"
+import type { VoteId } from "../votes/voteId.ts"
+import type { Vote, VoteIndex } from "../votes/votes.ts"
 
 // Official titles run to 340 characters; a row keeps about three lines of the panel.
 const ROW_TITLE = 120
@@ -36,4 +37,10 @@ export function clipped(text: string, length: number = ROW_TITLE): string {
   if (text.length <= length) return text
   const space = text.lastIndexOf(" ", length)
   return `${text.slice(0, space === -1 ? length : space).replace(/[\s,;:.]+$/u, "")}…`
+}
+
+// The vote header names a vote the view shows, so the panel names only one kept but not shown.
+export function namedVote(chosen: VoteId, shown: boolean, catalog: VoteIndex | null): Vote | null {
+  if (shown) return null
+  return catalog?.byId.get(chosen) ?? null
 }
