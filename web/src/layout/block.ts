@@ -175,6 +175,16 @@ function figureWidthAt(scale: number, { area, ratio, phraseHeight }: BlockInputs
   return Math.min(beside, below * ratio)
 }
 
+// A fit and the phrase's height it was made for: the phrase is laid out at the width the fit gives it, so its height can call for another fit.
+export type Measured = { readonly fit: Fit | null; readonly phraseHeight: number }
+
+// Two fits may each call for the other, the block flickering between them within a frame until React gives up. Of such a pair the fit made
+// for the taller phrase is kept: laid out at its width, the phrase is shorter and only leaves a larger gap over the figure.
+export function settledFit(older: Measured | null, current: Measured | null, next: Measured): Measured {
+  if (older === null || current === null || !sameFit(next.fit, older.fit) || sameFit(next.fit, current.fit)) return next
+  return current.phraseHeight >= next.phraseHeight ? current : next
+}
+
 export function sameFit(a: Fit | null, b: Fit | null): boolean {
   if (a === null || b === null) return a === b
   return sameBlock(a.block, b.block) && sameRect(a.extent, b.extent) && sameRect(a.seen, b.seen)
