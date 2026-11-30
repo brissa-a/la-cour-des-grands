@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { afterEach, beforeEach, mock, test } from "node:test"
 import { deputyId, type DeputyId } from "../data/deputyId.ts"
-import { createPreviewStore, type Geometry, type Hit, type PreviewStore } from "./previewStore.ts"
+import { cardShown, createPreviewStore, type Card, type Geometry, type Hit, type PreviewStore } from "./previewStore.ts"
 
 const OPTIONS = { openSpeedPxPerS: 100, speedWindowMs: 100, holdMs: 200 }
 
@@ -155,4 +155,32 @@ test("new options apply to the next card", () => {
   assert.equal(shown(), null)
   advance(100)
   assert.equal(shown(), A)
+})
+
+test("a card shown by a tap is marked as tapped, one opened or followed by the pointer as hovered, and putting it away keeps its mark", () => {
+  const { preview, shown } = store()
+  settleOn(preview, B)
+  assert.equal(preview.get().card?.via, "hover")
+  preview.show(A, geometry)
+  assert.equal(shown(), A)
+  assert.equal(preview.get().card?.via, "tap")
+  preview.hover(at(0), seat(B))
+  advance(100)
+  assert.equal(preview.get().card?.via, "hover")
+  preview.show(A, geometry)
+  preview.hover(at(1), seat(B))
+  assert.equal(preview.get().card?.via, "hover")
+  preview.show(A, null)
+  preview.dismiss()
+  assert.deepEqual(preview.get().card, { id: A, geometry: null, visible: false, via: "tap" })
+})
+
+test("a card is shown only while visible, placed on the figure, and not for the deputy whose sheet is open", () => {
+  const card: Card = { id: A, geometry, visible: true, via: "tap" }
+  assert.equal(cardShown(card, null), true)
+  assert.equal(cardShown(card, B), true)
+  assert.equal(cardShown(card, A), false)
+  assert.equal(cardShown({ ...card, visible: false }, null), false)
+  assert.equal(cardShown({ ...card, geometry: null }, null), false)
+  assert.equal(cardShown(null, null), false)
 })

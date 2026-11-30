@@ -15,11 +15,11 @@ import type { Order, Screen } from "./forms/form.ts"
 import { arrange, FORMS, picksOf } from "./forms/registry.ts"
 import { FigureControls } from "./layout/FigureControls.tsx"
 import type { ZoomControl, ZoomInput } from "./layout/PanZoomSvg.tsx"
-import { Stage } from "./layout/Stage.tsx"
+import { Stage, type Locate } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
 import { SideLegend } from "./layout/SideLegend.tsx"
 import { drawnEmptySeats, highlightOf, sideLegendOf } from "./layout/sideLegend.ts"
-import { focusReveal } from "./layout/reveal.ts"
+import { focusReveal, stepReveal } from "./layout/reveal.ts"
 import { useBlockFit } from "./layout/useBlockFit.ts"
 import { VoteHeader } from "./layout/VoteHeader.tsx"
 import { VoteLine } from "./layout/VoteLine.tsx"
@@ -50,8 +50,9 @@ import { hasOpenedPanel, rememberPanelOpened } from "./preview/firstUse.ts"
 import { colorLine, layoutLine, layoutPlace } from "./preview/lines.ts"
 import { step, type Direction } from "./preview/neighbours.ts"
 import { PreviewCard } from "./preview/PreviewCard.tsx"
-import type { Point } from "./preview/placement.ts"
+import type { Point, Rect } from "./preview/placement.ts"
 import { cardShown, createPreviewStore, type Hit } from "./preview/previewStore.ts"
+import { wideTap } from "./preview/tap.ts"
 import { DeputyPanel } from "./profile/DeputyPanel.tsx"
 import { longDate } from "./profile/format.ts"
 import { shownSeat } from "./profile/seat.ts"
@@ -159,6 +160,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const controlsRef = useRef<HTMLDivElement>(null)
   const textsRef = useRef<HTMLDivElement>(null)
   const zoomControl = useRef<ZoomControl>(null)
+  const locator = useRef<Locate>(null)
   const [zoomedIn, setZoomedIn] = useState(false)
   const boxed = chrome.kind === "full" && !narrow
   const { box } = assembly.background
@@ -315,13 +317,19 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
 
   const zoomBy = (logFactor: number) => zoomControl.current?.by(logFactor, figureCenter())
 
-  const revealFocused = ({ target }: FocusEvent) => {
+  const overStage = (): { stage: Rect; fixed: Rect[] } | null => {
     const stage = svgRef.current?.getBoundingClientRect()
     const controls = controlsRef.current?.getBoundingClientRect()
-    if (!stage || !controls || !(target instanceof HTMLElement)) return
+    if (!stage || !controls) return null
     const overlays = [...document.querySelectorAll("[data-overlay], [data-above-stage]")].map(overlay => overlay.getBoundingClientRect())
+    return { stage, fixed: [controls, ...overlays] }
+  }
+
+  const revealFocused = ({ target }: FocusEvent) => {
+    const over = overStage()
+    if (!over || !(target instanceof HTMLElement)) return
     const focus = { target: target.getBoundingClientRect(), byKeyboard: target.matches(":focus-visible") }
-    const shift = focusReveal(zoomedIn, focus, stage, [controls, ...overlays])
+    const shift = focusReveal(zoomedIn, focus, over.stage, over.fixed)
     if (shift) zoomControl.current?.slide(shift)
   }
 
@@ -361,7 +369,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   })
 
   const onTap = (hit: Hit | null, pointerType: string) => {
-    const shown = cardShown(preview.get().card, selected)
     if (phone) {
       onViewSheet({ kind: "close" })
       if (!hit) close()
@@ -369,19 +376,39 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
         preview.show(hit.id, null)
         if (selected !== null) open(hit.id)
       }
-    } else if (pointerType !== "touch") {
-      if (hit) openDeputy(hit.id)
-      else close()
-    } else if (hit) {
-      if (shown && preview.get().card?.id === hit.id) openDeputy(hit.id)
-      else preview.show(hit.id, hit.geometry)
-    } else if (shown) preview.dismiss()
-    else close()
+      return
+    }
+    const { card } = preview.get()
+    const outcome = wideTap(hit, pointerType, cardShown(card, selected) ? card : null)
+    switch (outcome.kind) {
+      case "open":
+        openDeputy(outcome.id)
+        break
+      case "peek":
+        preview.show(outcome.hit.id, outcome.hit.geometry)
+        break
+      case "dismiss":
+        preview.dismiss()
+        break
+      case "close":
+        close()
+    }
   }
 
   const stepFrom = (from: DeputyId, direction: Direction) => {
     const next = step(staged.scene.lines, from, direction)
     if (next) preview.show(next, null)
+  }
+
+  const stepCard = (direction: Direction) => {
+    const from = preview.get().card?.id
+    const next = from && step(staged.scene.lines, from, direction, selected)
+    if (!next) return
+    const before = locator.current?.(next) ?? null
+    const over = overStage()
+    const shift = before && over && stepReveal(zoomedIn, before.anchor, over.stage, over.fixed)
+    if (shift) zoomControl.current?.slide(shift)
+    preview.show(next, shift ? (locator.current?.(next) ?? null) : before)
   }
 
   const highlighted = useMemo(() => highlightOf(searchResults, hovered, legendLit), [searchResults, hovered, legendLit])
@@ -497,6 +524,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       motion={motion}
       caption={outcome}
       onTap={onTap}
+      locator={locator}
     />
   )
   const legend = legendShown(chrome, colored.reading.source, view.layout) && (
@@ -516,8 +544,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       layoutGlyph={layoutGlyph}
       selected={selected}
       hint={chrome.kind === "clean" || hint}
-      touch={touchOnly}
-      opens={chrome.kind === "clean" ? "site" : "panel"}
+      opens={chrome.kind === "clean" ? { kind: "site" } : { kind: "panel", onStep: stepCard }}
       onOpen={openDeputy}
     />
   )

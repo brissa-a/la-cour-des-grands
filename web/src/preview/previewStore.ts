@@ -15,7 +15,9 @@ export type Geometry = {
 
 export type Hit = { id: DeputyId; geometry: Geometry }
 
-export type Card = { id: DeputyId; geometry: Geometry | null; visible: boolean }
+export type Via = "hover" | "tap"
+
+export type Card = { id: DeputyId; geometry: Geometry | null; visible: boolean; via: Via }
 
 export type PreviewState = { target: DeputyId | null; card: Card | null }
 
@@ -65,7 +67,7 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
 
   const showLater = ({ id, geometry }: Hit, delay: number) => {
     clearTimeout(timer)
-    timer = setTimeout(() => set({ target: id, card: { id, geometry, visible: true } }), delay)
+    timer = setTimeout(() => set({ target: id, card: { id, geometry, visible: true, via: "hover" } }), delay)
   }
 
   const blocked = () => gestureActive || now() < pausedUntil
@@ -119,7 +121,7 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
     }
     if ((visible ? calmDelay(FOLLOW_SPEED_FACTOR, t) : openDelay(t)) <= 0) {
       clearTimeout(timer)
-      set({ target: id, card: { ...hit, visible: true } })
+      set({ target: id, card: { ...hit, visible: true, via: "hover" } })
       return
     }
     if (visible || state.target !== id) set({ target: id, card: state.card && { ...state.card, visible: false } })
@@ -146,7 +148,7 @@ export function createPreviewStore(initial: PreviewOptions, now: () => number = 
     show(id, geometry) {
       clearTimeout(timer)
       dismissed = null
-      set({ target: id, card: { id, geometry, visible: true } })
+      set({ target: id, card: { id, geometry, visible: true, via: "tap" } })
     },
     halo(target) {
       clearTimeout(timer)

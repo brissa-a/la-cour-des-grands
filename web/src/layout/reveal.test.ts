@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { focusReveal, revealShift } from "./reveal.ts"
+import { focusReveal, revealShift, stepReveal } from "./reveal.ts"
 
 const STAGE = { left: 300, top: 0, right: 1440, bottom: 800 }
 const CONTROLS = { left: 1184, top: 620, right: 1424, bottom: 784 }
@@ -79,4 +79,13 @@ test("an overlay with no width or no height, like an empty bottom strip, does no
   const thin = { left: 540, top: 200, right: 540, bottom: 400 }
   assert.equal(focusReveal(true, { target, byKeyboard: true }, STAGE, [CONTROLS, flat, thin]), null)
   assert.deepEqual(focusReveal(true, { target, byKeyboard: true }, STAGE, [CONTROLS, { ...flat, bottom: 321 }]), { x: 0, y: -26 })
+})
+
+test("a deputy stepped to off the zoomed view, ring included, comes 16 px inside the stage and clear of the controls; on the whole figure it stays", () => {
+  assert.deepEqual(stepReveal(true, { x: 1500, y: 400, radius: 10 }, STAGE, [CONTROLS]), { x: -86, y: 0 })
+  assert.deepEqual(stepReveal(true, { x: 500, y: -20, radius: 10 }, STAGE, [CONTROLS]), { x: 0, y: 46 })
+  assert.deepEqual(stepReveal(true, { x: 290, y: 400, radius: 10 }, STAGE, [CONTROLS]), { x: 36, y: 0 })
+  assert.deepEqual(stepReveal(true, { x: 1200, y: 640, radius: 10 }, STAGE, [CONTROLS]), { x: -34, y: 0 })
+  assert.equal(stepReveal(true, { x: 500, y: 400, radius: 10 }, STAGE, [CONTROLS]), null)
+  assert.equal(stepReveal(false, { x: 1500, y: 400, radius: 10 }, STAGE, [CONTROLS]), null)
 })

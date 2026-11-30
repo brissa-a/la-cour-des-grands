@@ -1,4 +1,4 @@
-import type { Point, Rect } from "../preview/placement.ts"
+import type { Anchor, Point, Rect } from "../preview/placement.ts"
 
 // From the approved mockup (v16): how far what is revealed keeps from the stage's edges and from what stays on the screen.
 const MARGIN = 16
@@ -26,6 +26,11 @@ export type Focus = { readonly target: Rect; readonly byKeyboard: boolean }
 export function focusReveal(zoomedIn: boolean, { target, byKeyboard }: Focus, stage: Rect, fixed: readonly Rect[]): Point | null {
   if (!zoomedIn || !byKeyboard) return null
   return revealShift(target, stage, fixed.filter(rect => rect.right > rect.left && rect.bottom > rect.top))
+}
+
+export function stepReveal(zoomedIn: boolean, dot: Anchor, stage: Rect, fixed: readonly Rect[]): Point | null {
+  const target = { left: dot.x - dot.radius, top: dot.y - dot.radius, right: dot.x + dot.radius, bottom: dot.y + dot.radius }
+  return focusReveal(zoomedIn, { target, byKeyboard: true }, stage, fixed)
 }
 
 function clearOf(box: Rect, free: Rect, fixed: readonly Rect[]): Point | null {

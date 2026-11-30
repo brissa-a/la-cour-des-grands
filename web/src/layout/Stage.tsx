@@ -4,7 +4,7 @@ import type { StageInput } from "../embed/chrome.ts"
 import type { Scene } from "../forms/form.ts"
 import type { Places } from "../forms/registry.ts"
 import type { Point } from "../preview/placement.ts"
-import { usePreview, type Hit, type PreviewStore } from "../preview/previewStore.ts"
+import { usePreview, type Geometry, type Hit, type PreviewStore } from "../preview/previewStore.ts"
 import { HubCaption, Marks } from "./Marks.tsx"
 import { dotMotion, motionOf, transitionOf, waveFor, type Motion, type MotionPreference, type Wave } from "./staging.ts"
 import { FixedSvg } from "./FixedSvg.tsx"
@@ -26,6 +26,8 @@ const NO_DEPUTIES: ReadonlySet<DeputyId> = new Set()
 
 type Placed = { id: DeputyId; point: Point; motion: Motion }
 
+export type Locate = (id: DeputyId) => Geometry | null
+
 type Props = {
   svgRef: RefObject<SVGSVGElement | null>
   viewBox: string
@@ -42,9 +44,10 @@ type Props = {
   motion: MotionPreference
   caption: string | null
   onTap: (hit: Hit | null, pointerType: string) => void
+  locator: RefObject<Locate | null>
 }
 
-export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, showPhotos, colorOf, store, selected, input, zoom, motion, caption, onTap }: Props) {
+export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, showPhotos, colorOf, store, selected, input, zoom, motion, caption, onTap, locator }: Props) {
   const { radius, snap } = scene
   const dotsRef = useRef<SVGGElement>(null)
   const hovered = useRef<DeputyId | null>(null)
@@ -92,18 +95,30 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
     return () => observer.disconnect()
   }, [store])
 
-  const hitAt = (clientX: number, clientY: number): Hit | null => {
-    const dots = dotsRef.current
-    const ctm = dots?.getScreenCTM()
-    const box = dots?.ownerSVGElement?.getBoundingClientRect()
+  const projection = () => {
+    const ctm = dotsRef.current?.getScreenCTM()
+    const box = dotsRef.current?.ownerSVGElement?.getBoundingClientRect()
     if (!ctm || !box) return null
     const scale = Math.hypot(ctm.a, ctm.b)
-    const dotRadius = radius * DOT_SCALE * scale
     const toScreen = ({ x, y }: Point): Point => {
       const lx = x * DOT_SCALE
       const ly = y * DOT_SCALE
       return { x: ctm.a * lx + ctm.c * ly + ctm.e, y: ctm.b * lx + ctm.d * ly + ctm.f }
     }
+    const geometryAt = (point: Point): Geometry => ({
+      anchor: { ...toScreen(point), radius: (radius * DOT_SCALE * FOCUS_SCALE + RING_STROKE / 2) * scale + RING_PX },
+      dots: () => placed.map(p => toScreen(p.point)),
+      dotRadius: radius * DOT_SCALE * scale,
+      card: scene.card,
+    })
+    return { ctm, box, scale, toScreen, geometryAt }
+  }
+
+  const hitAt = (clientX: number, clientY: number): Hit | null => {
+    const projected = projection()
+    if (!projected) return null
+    const { ctm, box, scale, toScreen, geometryAt } = projected
+    const dotRadius = radius * DOT_SCALE * scale
     const visible = (p: Placed) => {
       const s = toScreen(p.point)
       return s.x + dotRadius > box.left && s.x - dotRadius < box.right && s.y + dotRadius > box.top && s.y - dotRadius < box.bottom
@@ -126,16 +141,18 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
       const currentDistance = distance(current)
       if (currentDistance <= reach && currentDistance - bestDistance < HYSTERESIS_PX / scale && visible(current)) best = current
     }
-    return {
-      id: best.id,
-      geometry: {
-        anchor: { ...toScreen(best.point), radius: (radius * DOT_SCALE * FOCUS_SCALE + RING_STROKE / 2) * scale + RING_PX },
-        dots: () => placed.map(p => toScreen(p.point)),
-        dotRadius,
-        card: scene.card,
-      },
-    }
+    return { id: best.id, geometry: geometryAt(best.point) }
   }
+
+  useEffect(() => {
+    locator.current = id => {
+      const p = placedById.get(id)
+      return p ? (projection()?.geometryAt(p.point) ?? null) : null
+    }
+    return () => {
+      locator.current = null
+    }
+  })
 
   const setHovered = (hit: Hit | null) => {
     hovered.current = hit?.id ?? null

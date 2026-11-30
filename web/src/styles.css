@@ -678,7 +678,7 @@ button.side-legend-row:hover, button.side-legend-row[aria-pressed="true"] { back
 
 .preview-card.visible { opacity: 1; visibility: visible; transition: opacity 0.08s; }
 
-.preview-card.touch.visible { pointer-events: auto; }
+.preview-card.tapped.visible { pointer-events: auto; }
 
 .preview-card::before {
   content: "";
@@ -782,6 +782,36 @@ button.side-legend-row:hover, button.side-legend-row[aria-pressed="true"] { back
   font: inherit;
   font-size: 14px;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.preview-steps { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+
+.preview-step {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(239, 232, 218, 0.25);
+  border-radius: 6px;
+  background: none;
+  color: var(--cream);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.preview-step-open {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--cream);
+  color: #1d2330;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -1139,7 +1169,8 @@ mark { background: none; color: var(--accent); font-weight: 700; }
 .glyph-button:hover { border-color: rgba(239, 232, 218, 0.5); background: rgba(239, 232, 218, 0.14); }
 
 .glyph-button:focus-visible, .votes-panel .icon-button:focus-visible, .votes-pill:focus-visible, .votes-row:focus-visible, .vote-slot-act:focus-visible, .vote-change:focus-visible, .vote-clear:focus-visible,
-.dock button:focus-visible, .sheet .icon-button:focus-visible, .sheet-bottom input:focus-visible, .vote-screen .icon-button:focus-visible, .embed-copy:focus-visible, .zoom-button:focus-visible {
+.dock button:focus-visible, .sheet .icon-button:focus-visible, .sheet-bottom input:focus-visible, .vote-screen .icon-button:focus-visible, .embed-copy:focus-visible, .zoom-button:focus-visible,
+.preview-step:focus-visible, .preview-step-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
