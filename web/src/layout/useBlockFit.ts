@@ -30,7 +30,8 @@ export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, 
   useLayoutEffect(() => {
     if (!enabled) return
     const observer = new ResizeObserver(measure)
-    for (const element of [svg.current, phrase.current, legend.current, controls.current, ...document.querySelectorAll("[data-overlay]")]) if (element) observer.observe(element)
+    for (const element of [svg.current, phrase.current, legend.current, controls.current, ...document.querySelectorAll("[data-overlay], [data-above-stage]")])
+      if (element) observer.observe(element)
     return () => observer.disconnect()
   }, [enabled, measure, svg, phrase, legend, controls])
 
@@ -39,5 +40,6 @@ export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, 
 
 function measureFit(svg: SVGSVGElement, phrase: HTMLElement, legend: HTMLElement, controls: HTMLElement, ratio: number, held: Fit | null): Fit | null {
   const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect())
-  return blockOnStage(svg.getBoundingClientRect(), overlays, { ratio, phraseHeight: phrase.offsetHeight, legendHeight: legend.offsetHeight }, controls.getBoundingClientRect(), held)
+  const obstacles = [controls, ...document.querySelectorAll("[data-above-stage]")].map(obstacle => obstacle.getBoundingClientRect())
+  return blockOnStage(svg.getBoundingClientRect(), overlays, { ratio, phraseHeight: phrase.offsetHeight, legendHeight: legend.offsetHeight }, obstacles, held)
 }

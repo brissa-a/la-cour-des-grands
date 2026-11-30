@@ -789,7 +789,7 @@ button.side-legend-row:hover, button.side-legend-row[aria-pressed="true"] { back
 .deputy-panel {
   position: fixed;
   z-index: 30;
-  top: 0;
+  top: 60px;
   right: 0;
   bottom: 0;
   width: var(--panel-width);
@@ -930,6 +930,64 @@ button.side-legend-row:hover, button.side-legend-row[aria-pressed="true"] { back
 
 .search-results { overflow-y: auto; }
 
+/* From the approved mockup (v16): a 60 px card 12 px from the stage's top right corner, which becomes the head of the deputy sheet while it is open.
+   It does not slide there as in the mockup: the block is fitted clear of where it stands, and must not be fitted again at each step of a slide. */
+.search.floating {
+  z-index: 31;
+  top: 12px;
+  right: 12px;
+  left: auto;
+  width: calc(var(--panel-width) - 24px);
+  height: 60px;
+  max-height: none;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid rgba(239, 232, 218, 0.25);
+  border-radius: 10px;
+  background: #1e1e1e;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.search.floating.open { border-radius: 10px 10px 0 0; }
+
+.search.floating.joined { top: 0; right: 0; width: var(--panel-width); border-width: 0 0 1px 1px; border-radius: 0; box-shadow: none; }
+
+.search.floating:has(input:focus-visible) { border-color: var(--accent); }
+
+.search.floating.joined:has(input:focus-visible) { border-color: rgba(239, 232, 218, 0.25); border-bottom-color: var(--accent); }
+
+.search-field { display: flex; align-items: center; gap: 10px; height: 46px; }
+
+.search-field .search-icon { width: 18px; height: 18px; stroke: var(--muted); }
+
+.search.floating input { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 15px; font-weight: 400; }
+
+.search.floating input::placeholder { color: var(--muted); }
+
+.search.floating input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+
+.search-field .icon-button { flex: none; width: 40px; height: 40px; margin: 0; color: var(--cream); }
+
+.search-field .icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.search.floating .search-results {
+  position: absolute;
+  top: 100%;
+  right: -1px;
+  left: -1px;
+  max-height: calc(100vh - 96px);
+  overscroll-behavior: contain;
+  padding: 4px 0 10px;
+  border: 1px solid rgba(239, 232, 218, 0.25);
+  border-top-color: var(--line);
+  border-radius: 0 0 10px 10px;
+  background: #1e1e1e;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
+}
+
+.search.floating.joined .search-results { right: 0; border-radius: 0; }
+
 .search-status, .search-tips { margin: 0; padding: 8px 16px; font-size: 13px; color: var(--muted); }
 
 .search-tips ul { margin: 6px 0; padding-left: 20px; }
@@ -1060,45 +1118,15 @@ mark { background: none; color: var(--accent); font-weight: 700; }
 
 .side-panel .icon-button { margin: 0; }
 
-.rail-search .search-icon { stroke: var(--cream); }
-
 .side-content { flex: 1; min-height: 0; width: calc(var(--side-width) - 1px); display: flex; flex-direction: column; animation: side-reveal 0.22s var(--ease-out); }
 
-/* The content keeps its width and is uncovered as the panel widens; no clip is left once open, so the search results overflow the panel. */
+/* The content keeps its width and is uncovered as the panel widens. */
 @keyframes side-reveal {
   from { clip-path: inset(0 calc(100% - var(--rail-width)) 0 0); }
   to { clip-path: inset(0); }
 }
 
-.side-top { position: relative; flex: none; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 8px 0 14px; }
-
-.side-panel .search.panel {
-  position: static;
-  flex: 1;
-  min-width: 0;
-  width: auto;
-  max-height: none;
-  background: none;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.side-panel .search input { margin: 0; font-size: 14px; }
-
-.side-panel .search input:focus-visible { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
-
-.side-panel .search-results {
-  position: absolute;
-  z-index: 2;
-  top: 100%;
-  left: 0;
-  width: min(440px, calc(100vw - 16px));
-  max-height: calc(100vh - 72px);
-  border-radius: 0 0 8px 8px;
-  background: var(--panel-solid);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-}
+.side-top { position: relative; flex: none; display: flex; align-items: center; justify-content: flex-end; height: 56px; padding: 0 8px 0 14px; }
 
 .side-summary { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 6px 12px 8px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 

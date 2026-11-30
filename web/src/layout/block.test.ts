@@ -100,8 +100,8 @@ test("the block is fitted in the stage's own coordinates, clear of the overlays 
   const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
   const bottomBar = { left: 396, top: 900, right: 1424, bottom: 940 }
   const measures = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
-  assert.deepEqual(blockOnStage(stage, [bottomBar], measures, OFF_STAGE, null)?.block, fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 828 }, ...measures }, []))
-  assert.equal(blockOnStage({ left: 380, top: 56, right: 412, bottom: 956 }, [], measures, OFF_STAGE, null), null)
+  assert.deepEqual(blockOnStage(stage, [bottomBar], measures, [OFF_STAGE], null)?.block, fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 828 }, ...measures }, []))
+  assert.equal(blockOnStage({ left: 380, top: 56, right: 412, bottom: 956 }, [], measures, [OFF_STAGE], null), null)
 })
 
 const TALL = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
@@ -109,7 +109,16 @@ const TALL = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
 test("the controls are an obstacle in the stage's own coordinates", () => {
   const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
   const controls = { left: 1184, top: 700, right: 1424, bottom: 844 }
-  assert.deepEqual(blockOnStage(stage, [], TALL, controls, null)?.block, fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 884 }, ...TALL }, [{ left: 804, top: 644, right: 1044, bottom: 788 }]))
+  assert.deepEqual(blockOnStage(stage, [], TALL, [controls], null)?.block, fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 884 }, ...TALL }, [{ left: 804, top: 644, right: 1044, bottom: 788 }]))
+})
+
+test("every obstacle counts, each in the stage's own coordinates", () => {
+  const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
+  const controls = { left: 1184, top: 700, right: 1424, bottom: 844 }
+  const search = { left: 1072, top: 68, right: 1428, bottom: 300 }
+  const fit = blockOnStage(stage, [], TALL, [controls, search], null)?.block
+  assert.deepEqual(fit, fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 884 }, ...TALL }, [{ left: 804, top: 644, right: 1044, bottom: 788 }, { left: 692, top: 12, right: 1048, bottom: 244 }]))
+  assert.notDeepEqual(fit, blockOnStage(stage, [], TALL, [controls], null)?.block)
 })
 
 const WIDE_STAGE = { left: 380, top: 56, right: 1440, bottom: 876 }
@@ -119,7 +128,7 @@ const CONTROLS = { left: 1184, top: 636, right: 1424, bottom: 764 }
 const CONTROLS_ZOOMED = { ...CONTROLS, top: 596 }
 
 function fitted(stage: typeof WIDE_STAGE, controls: typeof CONTROLS, held: Fit | null): Fit {
-  const fit = blockOnStage(stage, [], LONG_LEGEND, controls, held)
+  const fit = blockOnStage(stage, [], LONG_LEGEND, [controls], held)
   assert.ok(fit)
   return fit
 }
@@ -285,4 +294,21 @@ test("the part of the block on the stage is all of it at rest, and only what the
   const after = fitted(narrow, CONTROLS_ZOOMED, before)
   assert.ok(after.extent.left < 0 && after.extent.right > 700, JSON.stringify(after.extent))
   assert.deepEqual(after.seen, { left: 0, top: after.extent.top, right: 700, bottom: after.extent.bottom })
+})
+
+test("when no slide clears an obstacle over the top of the area, the block is fitted again under it", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  assert.deepEqual(fitBlock({ area, ...TALL }, [{ left: 0, top: -50, right: 1100, bottom: 200 }]), fitBlock({ area: { ...area, top: 208 }, ...TALL }, []))
+})
+
+test("when no slide clears obstacles over and under the block, it is fitted again between them", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  const over = { left: 600, top: 0, right: 1100, bottom: 100 }
+  const under = { left: 0, top: 700, right: 1100, bottom: 800 }
+  assert.deepEqual(fitBlock({ area, ...TALL }, [over, under]), fitBlock({ area: { ...area, top: 108, bottom: 692 }, ...TALL }, []))
+})
+
+test("an obstacle across the middle of the area counts as under it, the block fitted again above", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  assert.deepEqual(fitBlock({ area, ...TALL }, [{ left: 0, top: 350, right: 1100, bottom: 450 }]), fitBlock({ area: { ...area, bottom: 342 }, ...TALL }, []))
 })

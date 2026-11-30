@@ -18,10 +18,11 @@ type Props = {
   outOfView: string | null
   officialPage: string | undefined
   address: ReactNode
+  closable: boolean
   onClose: () => void
 }
 
-export function DeputyPanel({ deputy, seat, open, colored, place, layoutGlyph, outOfView, officialPage, address, onClose }: Props) {
+export function DeputyPanel({ deputy, seat, open, colored, place, layoutGlyph, outOfView, officialPage, address, closable, onClose }: Props) {
   const scroller = useRef<HTMLElement>(null)
   const color = deputy.politicalGroup.color
   const fact = seatFact(seat)
@@ -47,11 +48,13 @@ export function DeputyPanel({ deputy, seat, open, colored, place, layoutGlyph, o
           fieldLabel="Lien de la fiche"
           icon={<LinkIcon />}
         />
-        <button className="panel-close" onClick={onClose} aria-label="Fermer la fiche" title="Fermer (Échap)">
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M5 5 L15 15 M15 5 L5 15" />
-          </svg>
-        </button>
+        {closable && (
+          <button className="panel-close" onClick={onClose} aria-label="Fermer la fiche" title="Fermer (Échap)">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M5 5 L15 15 M15 5 L5 15" />
+            </svg>
+          </button>
+        )}
       </div>
       <div className="portrait">
         <img className="portrait-photo" src={deputy.photo ?? undefined} alt="" style={{ borderColor: color }} />

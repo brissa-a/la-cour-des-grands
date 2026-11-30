@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AddressSuggestions, type AddressPick } from "../address/AddressSuggestions.tsx"
 import type { ConstituencyCode } from "../address/codes.ts"
 import { addressesFirst, addressQuery, type GeocodedAddress } from "../address/geocoder.ts"
@@ -6,12 +6,14 @@ import { lookup, type Located, type LookupOutcome, type LookupSources } from "..
 import { useAddressSuggestions } from "../address/useAddressSuggestions.ts"
 import { useConfig } from "../config/useConfig.ts"
 import type { Assembly, DeputyId } from "../data/assembly.ts"
+import { CloseIcon, SearchIcon } from "../panel/PanelParts.tsx"
 import { constituencyLong } from "../profile/format.ts"
 import { useVoteFinder } from "../votes/useVoteFinder.ts"
 import { searchVotes, type VoteFinder, type VoteMatch } from "../votes/voteSearch.ts"
 import type { Vote } from "../votes/votes.ts"
 import { addCommunes, createDeputySearch, type DeputyMatch, type DeputyResult } from "./deputySearch.ts"
 import { Highlight } from "./Highlight.tsx"
+import { aboveStage, fieldButton, placeholderOf, resultsShown, type SearchPlace } from "./place.ts"
 import { votesFirst } from "./sections.ts"
 import { VoteResult } from "./VoteResult.tsx"
 
@@ -30,11 +32,10 @@ type Props = {
   onAddress: (id: DeputyId, located: Located) => void
   onVote: (vote: Vote) => void
   onResults: (ids: ReadonlySet<DeputyId>) => void
-  inputRef?: Ref<HTMLInputElement>
-  inert?: boolean
+  place: SearchPlace
 }
 
-export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHalo, onSelect, onAddress, onVote, onResults, inputRef, inert }: Props) {
+export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHalo, onSelect, onAddress, onVote, onResults, place }: Props) {
   const index = useMemo(() => createDeputySearch(assembly.deputies), [assembly])
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<DeputyResult[]>([])
@@ -44,6 +45,7 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
   const [votesOnTop, setVotesOnTop] = useState(false)
   const [open, setOpen] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
   const boundaryMeters = useConfig(config => config.address.boundaryMeters)
   const addressText = lookupSources && addressQuery(query)
   const suggestions = useAddressSuggestions(addressText, lookupSources)
@@ -179,20 +181,53 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
     </section>
   )
 
+  const floating = place.kind === "floating"
+  const button = fieldButton(place, query)
+  const field = (
+    <input
+      ref={input}
+      {...(floating ? {} : { "data-overlay": "" })}
+      type="search"
+      autoComplete="off"
+      placeholder={placeholderOf(place.kind, lookupSources !== null)}
+      aria-label={lookupSources ? "Rechercher un député, une adresse ou un scrutin" : "Rechercher un député, une commune ou un scrutin"}
+      value={query}
+      onChange={e => setQuery(e.target.value)}
+      onFocus={onFocus}
+    />
+  )
+  const shown = resultsShown(place.kind, open, query)
+  const classes = floating ? ["search floating", place.sheet && "joined", shown && "open"].filter(Boolean).join(" ") : "search panel"
+
   return (
-    <div className="search panel" ref={wrapper} data-obstacle="" inert={inert}>
-      <input
-        ref={inputRef}
-        data-overlay=""
-        type="search"
-        autoComplete="off"
-        placeholder={lookupSources ? "Député, adresse ou scrutin…" : "Député, commune ou scrutin…"}
-        aria-label={lookupSources ? "Rechercher un député, une adresse ou un scrutin" : "Rechercher un député, une commune ou un scrutin"}
-        value={query}
-        onChange={e => setQuery(e.target.value)}
-        onFocus={onFocus}
-      />
-      {open && (
+    <div className={classes} ref={wrapper} data-obstacle="" {...(floating ? { role: "search" } : { inert: place.inert })} {...(aboveStage(place) ? { "data-above-stage": "" } : {})}>
+      {floating ? (
+        <div className="search-field">
+          <SearchIcon />
+          {field}
+          {button?.kind === "clear" && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Effacer la recherche"
+              onClick={() => {
+                setQuery("")
+                input.current?.focus()
+              }}
+            >
+              <CloseIcon size={20} />
+            </button>
+          )}
+          {button?.kind === "close" && (
+            <button type="button" className="icon-button" aria-label={button.label} title="Fermer la fiche" onClick={button.onClose}>
+              <CloseIcon size={20} />
+            </button>
+          )}
+        </div>
+      ) : (
+        field
+      )}
+      {shown && (
         <div className="search-results">
           {communesState === "loading" && <p className="search-status">Chargement des communes…</p>}
           {communesState === "failed" && <p className="search-status">Communes indisponibles.</p>}

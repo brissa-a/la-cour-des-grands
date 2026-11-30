@@ -39,14 +39,14 @@ export type Fit = { readonly block: Block; readonly area: Rect; readonly extent:
 
 // As in the mockup, a block held while the figure is zoomed keeps its size and its place in the free area, whatever the controls do,
 // so that the drawing does not move under the pointer.
-export function blockOnStage(stage: Rect, overlays: readonly Rect[], measures: Measures, controlsOnScreen: Rect, held: Fit | null): Fit | null {
+export function blockOnStage(stage: Rect, overlays: readonly Rect[], measures: Measures, obstaclesOnScreen: readonly Rect[], held: Fit | null): Fit | null {
   const free = freeArea(stage, overlays, MARGIN)
   if (!free) return null
   const area = inStage(free, stage)
   const onStage = inStage(stage, stage)
   if (held) return keptIn(held, area, onStage)
   const inputs = { area, ...measures }
-  const block = fitBlock(inputs, [inStage(controlsOnScreen, stage)])
+  const block = fitBlock(inputs, obstaclesOnScreen.map(obstacle => inStage(obstacle, stage)))
   const extent = extentOf(partsOf(block, inputs))
   return { block, area, extent, seen: within(extent, onStage) }
 }
@@ -93,7 +93,8 @@ function extentOf(parts: readonly Rect[]): Rect {
 
 // The phrase, the figure and its legend are one block: the largest figure of the given ratio whose block fits the area, centred in it.
 // When the block does not fit at its texts' size, it shrinks whole, as the mockup does on a small screen. A block that would meet
-// an obstacle slides in the area, up or down first, then sideways; when no slide clears it, it is fitted again above the obstacles.
+// an obstacle slides in the area, up or down first, then sideways; when no slide clears it, it is fitted again between the obstacles in its way
+// over the area's middle and those under it.
 export function fitBlock(inputs: BlockInputs, obstacles: readonly Rect[]): Block {
   const { area } = inputs
   const sized = sizeOf(inputs)
@@ -101,8 +102,10 @@ export function fitBlock(inputs: BlockInputs, obstacles: readonly Rect[]): Block
   const slides = SLIDES.flatMap(x => SLIDES.map(y => placed(sized, area, { x, y })))
   const clear = slides.find(block => !partsOf(block, inputs).some(part => inTheWay.some(obstacle => meets(part, obstacle))))
   if (clear) return clear
-  const above = Math.min(...inTheWay.map(obstacle => obstacle.top - PAD))
-  return above > area.top ? fitBlock({ ...inputs, area: { ...area, bottom: above } }, obstacles) : placed(sized, area, CENTRED)
+  const over = inTheWay.filter(obstacle => obstacle.top + obstacle.bottom < area.top + area.bottom)
+  const top = Math.max(area.top, ...over.map(obstacle => obstacle.bottom + PAD))
+  const bottom = Math.min(area.bottom, ...inTheWay.filter(obstacle => !over.includes(obstacle)).map(obstacle => obstacle.top - PAD))
+  return bottom > top ? fitBlock({ ...inputs, area: { ...area, top, bottom } }, obstacles) : placed(sized, area, CENTRED)
 }
 
 type Sized = { readonly scale: number; readonly figureWidth: number; readonly figureHeight: number; readonly above: number; readonly width: number; readonly height: number }

@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { GlyphIcon } from "../glyph/GlyphIcon.tsx"
 import { VOTE, type Reading, type Source } from "../sources/shapes.ts"
 import type { View } from "../view/view.ts"
 import type { VoteFinder } from "../votes/voteSearch.ts"
 import type { Vote } from "../votes/votes.ts"
-import { Chevron, GlyphButton, RowHead, SearchIcon, SummaryLine } from "./PanelParts.tsx"
+import { Chevron, GlyphButton, RowHead, SummaryLine } from "./PanelParts.tsx"
 import {
   choiceKey,
   greyedReason,
@@ -38,8 +38,6 @@ type Props = {
   folded: boolean
   composition: string | null
   read: (source: Source) => Reading | null
-  search: ReactNode
-  searchInput: RefObject<HTMLInputElement | null>
   voteDetails: ReactNode
   bottom: ReactNode
   finder: () => Promise<VoteFinder>
@@ -52,12 +50,12 @@ type Props = {
   onFold: () => void
 }
 
-type FocusAfterFold = "rail" | "content" | "search"
+type FocusAfterFold = "rail" | "content"
 
 type Follow = { readonly key: RowKey }
 
 export function FeaturePanel(props: Props) {
-  const { view, chosen, folded, search, searchInput, onFold } = props
+  const { view, chosen, folded, onFold } = props
   const [color, layout] = summary(view, chosen)
   const railFold = useRef<HTMLButtonElement>(null)
   const contentFold = useRef<HTMLButtonElement>(null)
@@ -68,8 +66,7 @@ export function FeaturePanel(props: Props) {
     focusAfterFold.current = null
     if (target === "rail") railFold.current?.focus()
     else if (target === "content") contentFold.current?.focus()
-    else if (target === "search") searchInput.current?.focus()
-  }, [folded, searchInput])
+  }, [folded])
 
   const fold = (then: FocusAfterFold) => {
     focusAfterFold.current = then
@@ -90,15 +87,11 @@ export function FeaturePanel(props: Props) {
         >
           <Chevron towards="right" />
         </button>
-        <button type="button" className="icon-button rail-search" onClick={() => fold("search")} aria-label="Rechercher un député, une adresse ou un scrutin" title="Rechercher">
-          <SearchIcon />
-        </button>
         <RailGlyph sentence={color} />
         <RailGlyph sentence={layout} />
       </div>
       <div className="side-content" id={CONTENT_ID}>
         <div className="side-top">
-          {!folded && search}
           <button
             ref={contentFold}
             type="button"

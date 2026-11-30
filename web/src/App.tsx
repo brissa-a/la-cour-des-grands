@@ -53,6 +53,7 @@ import { cardShown, createPreviewStore, type Hit } from "./preview/previewStore.
 import { DeputyPanel } from "./profile/DeputyPanel.tsx"
 import { longDate } from "./profile/format.ts"
 import { shownSeat } from "./profile/seat.ts"
+import type { SearchPlace } from "./search/place.ts"
 import { Search } from "./search/Search.tsx"
 import { Footer } from "./Footer.tsx"
 import { voteParts } from "./sources/parts.ts"
@@ -150,7 +151,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const [voteEditing, setVoteEditing] = useState(false)
   const [viewSheet, onViewSheet] = useSheet()
   const svgRef = useRef<SVGSVGElement>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
   const phraseRef = useRef<HTMLDivElement>(null)
   const legendRef = useRef<HTMLDivElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
@@ -314,7 +314,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
     const stage = svgRef.current?.getBoundingClientRect()
     const controls = controlsRef.current?.getBoundingClientRect()
     if (!stage || !controls || !(target instanceof HTMLElement)) return
-    const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect())
+    const overlays = [...document.querySelectorAll("[data-overlay], [data-above-stage]")].map(overlay => overlay.getBoundingClientRect())
     const focus = { target: target.getBoundingClientRect(), byKeyboard: target.matches(":focus-visible") }
     const shift = focusReveal(zoomedIn, focus, stage, [controls, ...overlays])
     if (shift) zoomControl.current?.slide(shift)
@@ -425,6 +425,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const folded = side !== "open"
   const searchingVote = phone && viewSheet.kind === "searching"
   const classes = ["app", selected && "panel-open", !phone && folded && "side-folded", phone && viewSheet.kind !== "closed" && "sheet-open"].filter(Boolean).join(" ")
+  const openSheet = selected !== null && panelDeputy ? { name: `${panelDeputy.first_name} ${panelDeputy.last_name}`, onClose: close } : null
   const pastComposition = vote && pastSitting ? composition(vote.vote.date, pastSitting.emptySeats.length) : null
   const voteHeader = (docked: boolean) =>
     voteInView &&
@@ -454,7 +455,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       <ConfigButton open={configOpen} onToggle={toggleConfig} />
     </div>
   )
-  const search = (
+  const search = (place: SearchPlace) => (
     <Search
       assembly={assembly}
       loadCommunes={communes}
@@ -465,8 +466,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
       onAddress={openFromAddress}
       onVote={pickVote}
       onResults={setSearchResults}
-      inputRef={searchInput}
-      inert={searchingVote}
+      place={place}
     />
   )
   const stage = (
@@ -553,8 +553,6 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           folded={folded}
           composition={pastComposition}
           read={panelRead}
-          search={search}
-          searchInput={searchInput}
           voteDetails={!folded && voteHeader(true)}
           bottom={config}
           finder={finder}
@@ -649,10 +647,11 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           address={
             addressContext && <AddressBlock located={addressContext} deputy={panelDeputy} assembly={assembly} onOpen={show} />
           }
+          closable={phone}
           onClose={close}
         />
       )}
-      {phone && search}
+      {phone ? search({ kind: "phone", inert: searchingVote }) : search({ kind: "floating", sheet: openSheet })}
       <Footer />
     </div>
   )
