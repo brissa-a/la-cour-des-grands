@@ -72,14 +72,16 @@ test("a vote whose sitting is today's adds no note on the deputies sitting that 
   assert.deepEqual(box.kind === "vote" && box.notes, [])
 })
 
-test("the box waits while the positions of the vote load, says when they failed, and says when the vote asked in the address does not exist", () => {
+test("the box waits while the positions of the vote load, says when they failed and offers to try again only then, and says when the vote asked in the address does not exist", () => {
   assert.deepEqual(voteBoxOf({ view: COLORED, kept: { status: "loading", previous: ready(readVoteOf(["for"])) }, missing: false, sitting: null }), {
     kind: "waiting",
     text: "Chargement des positions du vote…",
+    retry: false,
   })
   assert.deepEqual(voteBoxOf({ view: COLORED, kept: { status: "failed" }, missing: false, sitting: null }), {
     kind: "waiting",
     text: "Les positions du vote n'ont pas pu être chargées.",
+    retry: true,
   })
   const missing = { kind: "empty", note: "Le vote demandé dans l'adresse n'existe pas : la vue s'affiche sans lui." }
   assert.deepEqual(voteBoxOf({ view: COLORED, kept: { status: "missing" }, missing: false, sitting: null }), missing)

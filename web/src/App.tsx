@@ -94,7 +94,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const { view, fallback: fallbackColor } = panel
   const remembered = chosenVote(panel)
   const pending = pendingIntent(panel)
-  const keptVoteView = useVoteView(votes, remembered)
+  const [keptVoteView, retryVote] = useVoteView(votes, remembered)
   const keptVote = shownVote(keptVoteView).read
   const voteView = drawnVote(view, keptVoteView)
   const { read: vote, settled } = shownVote(voteView)
@@ -569,6 +569,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
           footer={<Footer generated={assembly.catalog.generated} settings={settingsShown && <ConfigButton open={configOpen} onToggle={toggleConfig} />} />}
           onPick={pickVote}
           onDrop={clearVote}
+          onRetry={retryVote}
           onFold={toggleSide}
         />
       )}

@@ -13,7 +13,7 @@ import { clipped } from "./votesList.ts"
 
 export type VoteBox =
   | { readonly kind: "empty"; readonly note: string | null }
-  | { readonly kind: "waiting"; readonly text: string }
+  | { readonly kind: "waiting"; readonly text: string; readonly retry: boolean }
   | {
       readonly kind: "vote"
       readonly vote: Vote
@@ -53,9 +53,9 @@ export function voteBoxOf({ view, kept, missing, sitting }: VoteBoxInputs): Vote
     case "missing":
       return { kind: "empty", note: MISSING }
     case "loading":
-      return { kind: "waiting", text: LOADING }
+      return { kind: "waiting", text: LOADING, retry: false }
     case "failed":
-      return { kind: "waiting", text: FAILED }
+      return { kind: "waiting", text: FAILED, retry: true }
     case "ready": {
       const { vote, reading } = kept.read
       return {

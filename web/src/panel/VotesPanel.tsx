@@ -24,12 +24,13 @@ type Props = {
   footer: ReactNode
   onPick: (vote: Vote) => void
   onDrop: () => void
+  onRetry: () => void
   onFold: () => void
 }
 
 type FocusAfterFold = "pill" | "panel"
 
-export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box, asking, ask, footer, onPick, onDrop, onFold }: Props) {
+export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box, asking, ask, footer, onPick, onDrop, onRetry, onFold }: Props) {
   const [query, setQuery] = useState("")
   const { state: list, load: loadList } = useLoaded(index)
   const { state, load } = useVoteFinder(finder)
@@ -159,7 +160,7 @@ export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box
             </div>
           )}
         </div>
-        <ChosenVote box={box} onDrop={onDrop} onChoose={focusSearch} />
+        <ChosenVote box={box} onDrop={onDrop} onRetry={onRetry} onChoose={focusSearch} />
         {asking && <p className="votes-ask">{asking}</p>}
         {labels && found.length > 0 && (
           <section className="votes-list" aria-labelledby="votes-found-title">
@@ -218,7 +219,14 @@ function VoteRow({ vote, labels, chosen, tag, onPick }: RowProps) {
   )
 }
 
-function ChosenVote({ box, onDrop, onChoose }: { box: VoteBox; onDrop: () => void; onChoose: () => void }) {
+type ChosenProps = { box: VoteBox; onDrop: () => void; onRetry: () => void; onChoose: () => void }
+
+function ChosenVote({ box, onDrop, onRetry, onChoose }: ChosenProps) {
+  const drop = (
+    <button type="button" className="vote-slot-act" onClick={onDrop}>
+      Ne plus utiliser ce vote
+    </button>
+  )
   return (
     <section className={`vote-slot${box.kind === "vote" && box.hint === null ? " on" : ""}`} aria-labelledby="vote-slot-title" aria-live="polite">
       <h2 className="votes-eyebrow" id="vote-slot-title">
@@ -236,7 +244,19 @@ function ChosenVote({ box, onDrop, onChoose }: { box: VoteBox; onDrop: () => voi
             </button>
           </>
         )}
-        {box.kind === "waiting" && <p className="vote-slot-text vote-slot-notice">{box.text}</p>}
+        {box.kind === "waiting" && (
+          <>
+            <p className="vote-slot-text vote-slot-notice">{box.text}</p>
+            <div className="vote-slot-acts">
+              {box.retry && (
+                <button type="button" className="vote-slot-act" onClick={onRetry}>
+                  Réessayer
+                </button>
+              )}
+              {drop}
+            </div>
+          </>
+        )}
         {box.kind === "vote" && (
           <div className="vote-slot-vote">
             <h3 className="vote-slot-title" title={voteTitle(box.vote)}>
@@ -254,11 +274,7 @@ function ChosenVote({ box, onDrop, onChoose }: { box: VoteBox; onDrop: () => voi
             <a className="vote-slot-sub vote-slot-link" href={box.vote.url} target="_blank" rel="noreferrer">
               n° {box.vote.number} sur le site de l'Assemblée ↗
             </a>
-            <div className="vote-slot-acts">
-              <button type="button" className="vote-slot-act" onClick={onDrop}>
-                Ne plus utiliser ce vote
-              </button>
-            </div>
+            <div className="vote-slot-acts">{drop}</div>
             {box.hint && <p className="vote-slot-hint">{box.hint}</p>}
           </div>
         )}

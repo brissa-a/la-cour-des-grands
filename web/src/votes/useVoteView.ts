@@ -36,8 +36,9 @@ export function drawnVote(view: View, kept: VoteView): VoteView {
 
 type Settled = { id: VoteId; view: Exclude<VoteView, { status: "none" | "loading" }> }
 
-export function useVoteView(source: VoteSource, id: VoteId | null): VoteView {
+export function useVoteView(source: VoteSource, id: VoteId | null): readonly [VoteView, retry: () => void] {
   const [settled, setSettled] = useState<Settled | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (id === null) return
@@ -58,9 +59,14 @@ export function useVoteView(source: VoteSource, id: VoteId | null): VoteView {
     return () => {
       current = false
     }
-  }, [source, id])
+  }, [source, id, attempt])
 
-  if (id === null) return { status: "none" }
-  if (settled?.id === id) return settled.view
-  return { status: "loading", previous: settled?.view.status === "ready" ? settled.view : null }
+  const retry = () => {
+    setSettled(null)
+    setAttempt(current => current + 1)
+  }
+
+  if (id === null) return [{ status: "none" }, retry]
+  if (settled?.id === id) return [settled.view, retry]
+  return [{ status: "loading", previous: settled?.view.status === "ready" ? settled.view : null }, retry]
 }
