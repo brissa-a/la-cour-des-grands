@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { blockOnStage, fitBlock, heldFit, sameBlock, type Block, type Fit } from "./block.ts"
+import { blockOnStage, fitBlock, heldFit, sameFit, type Block, type Fit } from "./block.ts"
 
 const AREA = { left: 16, top: 16, right: 1044, bottom: 816 }
 const OFF_STAGE = { left: -100, top: -100, right: -90, bottom: -90 }
@@ -251,12 +251,14 @@ test("an obstacle taller than the area, which nothing clears, leaves the block c
   assert.deepEqual(fitBlock({ area, ...TALL }, [everywhere]), fitBlock({ area, ...TALL }, []))
 })
 
-test("a block is the same only when its scale and every side of every part are", () => {
+test("a fit is the same only when its block's scale, every side of every part, its extent and its part on the stage are", () => {
   const block: Block = { scale: 1, figure: { left: 1, top: 2, right: 3, bottom: 4 }, phrase: { left: 5, top: 6, width: 7 }, legend: { left: 8, top: 9 } }
-  assert.ok(sameBlock(block, { ...block }))
-  assert.ok(sameBlock(null, null))
-  assert.ok(!sameBlock(block, null))
-  assert.ok(!sameBlock(null, block))
+  const rect = { left: 1, top: 2, right: 3, bottom: 4 }
+  const fit: Fit = { block, area: rect, extent: rect, seen: rect }
+  assert.ok(sameFit(fit, { ...fit, block: { ...block }, area: { ...rect, left: 0 } }))
+  assert.ok(sameFit(null, null))
+  assert.ok(!sameFit(fit, null))
+  assert.ok(!sameFit(null, fit))
   const moved: Block[] = [
     { ...block, scale: 0.5 },
     { ...block, figure: { ...block.figure, left: 0 } },
@@ -269,5 +271,18 @@ test("a block is the same only when its scale and every side of every part are",
     { ...block, legend: { ...block.legend, left: 0 } },
     { ...block, legend: { ...block.legend, top: 0 } },
   ]
-  for (const other of moved) assert.ok(!sameBlock(block, other), JSON.stringify(other))
+  for (const other of moved) assert.ok(!sameFit(fit, { ...fit, block: other }), JSON.stringify(other))
+  for (const side of ["left", "top", "right", "bottom"] as const) {
+    assert.ok(!sameFit(fit, { ...fit, extent: { ...rect, [side]: 0 } }), `extent ${side}`)
+    assert.ok(!sameFit(fit, { ...fit, seen: { ...rect, [side]: 0 } }), `seen ${side}`)
+  }
+})
+
+test("the part of the block on the stage is all of it at rest, and only what the stage shows of a held block wider than the area left beside a sheet", () => {
+  const before = fitted(WIDE_STAGE, CONTROLS, null)
+  assert.deepEqual(before.seen, before.extent)
+  const narrow = { ...WIDE_STAGE, right: WIDE_STAGE.left + 700 }
+  const after = fitted(narrow, CONTROLS_ZOOMED, before)
+  assert.ok(after.extent.left < 0 && after.extent.right > 700, JSON.stringify(after.extent))
+  assert.deepEqual(after.seen, { left: 0, top: after.extent.top, right: 700, bottom: after.extent.bottom })
 })

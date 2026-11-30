@@ -34,7 +34,8 @@ export type Block = {
   readonly legend: { readonly left: number; readonly top: number }
 }
 
-export type Fit = { readonly block: Block; readonly area: Rect; readonly extent: Rect }
+// `extent` bounds the phrase, the figure and the legend, `seen` the part of it on the stage, both in the stage's own coordinates.
+export type Fit = { readonly block: Block; readonly area: Rect; readonly extent: Rect; readonly seen: Rect }
 
 // As in the mockup, a block held while the figure is zoomed keeps its size and its place in the free area, whatever the controls do,
 // so that the drawing does not move under the pointer.
@@ -42,20 +43,27 @@ export function blockOnStage(stage: Rect, overlays: readonly Rect[], measures: M
   const free = freeArea(stage, overlays, MARGIN)
   if (!free) return null
   const area = inStage(free, stage)
-  if (held) return keptIn(held, area)
+  const onStage = inStage(stage, stage)
+  if (held) return keptIn(held, area, onStage)
   const inputs = { area, ...measures }
   const block = fitBlock(inputs, [inStage(controlsOnScreen, stage)])
-  return { block, area, extent: extentOf(partsOf(block, inputs)) }
+  const extent = extentOf(partsOf(block, inputs))
+  return { block, area, extent, seen: within(extent, onStage) }
 }
 
 export function heldFit(zoomedIn: boolean, held: Fit | null, shown: Fit | null): Fit | null {
   return zoomedIn ? (held ?? shown) : null
 }
 
-function keptIn({ block, area: from, extent }: Fit, area: Rect): Fit {
+function keptIn({ block, area: from, extent }: Fit, area: Rect, stage: Rect): Fit {
   const x = kept(extent.left, extent.right, from.left, from.right, area.left, area.right)
   const y = kept(extent.top, extent.bottom, from.top, from.bottom, area.top, area.bottom)
-  return { block: movedBy(block, x, y), area, extent: { left: extent.left + x, top: extent.top + y, right: extent.right + x, bottom: extent.bottom + y } }
+  const moved = { left: extent.left + x, top: extent.top + y, right: extent.right + x, bottom: extent.bottom + y }
+  return { block: movedBy(block, x, y), area, extent: moved, seen: within(moved, stage) }
+}
+
+function within(rect: Rect, bounds: Rect): Rect {
+  return { left: Math.max(rect.left, bounds.left), top: Math.max(rect.top, bounds.top), right: Math.min(rect.right, bounds.right), bottom: Math.min(rect.bottom, bounds.bottom) }
 }
 
 function kept(start: number, end: number, fromStart: number, fromEnd: number, toStart: number, toEnd: number): number {
@@ -164,8 +172,12 @@ function figureWidthAt(scale: number, { area, ratio, phraseHeight }: BlockInputs
   return Math.min(beside, below * ratio)
 }
 
-export function sameBlock(a: Block | null, b: Block | null): boolean {
+export function sameFit(a: Fit | null, b: Fit | null): boolean {
   if (a === null || b === null) return a === b
+  return sameBlock(a.block, b.block) && sameRect(a.extent, b.extent) && sameRect(a.seen, b.seen)
+}
+
+function sameBlock(a: Block, b: Block): boolean {
   return (
     a.scale === b.scale &&
     sameRect(a.figure, b.figure) &&

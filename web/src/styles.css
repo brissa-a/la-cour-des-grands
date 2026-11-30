@@ -135,6 +135,12 @@ a { color: var(--accent); }
 
 .stage-bottom > * { pointer-events: auto; }
 
+.block-texts { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+
+.block-zoom { position: absolute; inset: 0; transform-origin: 0 0; }
+
+.block-zoom > * { pointer-events: auto; }
+
 .block-phrase { position: absolute; z-index: 11; display: flex; justify-content: center; transform-origin: 0 0; }
 
 .block-legend { position: absolute; z-index: 10; width: 240px; transform-origin: 0 0; }
@@ -242,6 +248,8 @@ button.side-legend-row:hover, button.side-legend-row[aria-pressed="true"] { back
 
 .side-legend-tip {
   position: absolute;
+  transform: scale(var(--unzoom, 1));
+  transform-origin: 0 0;
   top: calc(100% + 8px);
   left: 0;
   width: 240px;
@@ -309,6 +317,8 @@ button.side-legend-row:hover, button.side-legend-row[aria-pressed="true"] { back
 
 .phrase-menu {
   position: absolute;
+  transform: scale(var(--unzoom, 1));
+  transform-origin: 0 0;
   z-index: 31;
   top: calc(100% - 2px);
   left: 0;

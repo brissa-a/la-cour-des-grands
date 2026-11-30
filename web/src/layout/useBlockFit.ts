@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { blockOnStage, heldFit, sameBlock, type Block, type Fit } from "./block.ts"
+import { blockOnStage, heldFit, sameFit, type Fit } from "./block.ts"
 
 type Parts = {
   readonly svg: RefObject<SVGSVGElement | null>
@@ -9,8 +9,8 @@ type Parts = {
 }
 
 // Measured after every render, like the stage frame, so that a phrase or a legend changed by the data moves the block in the same frame.
-export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, { svg, phrase, legend, controls }: Parts): Block | null {
-  const [block, setBlock] = useState<Block | null>(null)
+export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, { svg, phrase, legend, controls }: Parts): Fit | null {
+  const [fit, setFit] = useState<Fit | null>(null)
   const shown = useRef<Fit | null>(null)
   const held = useRef<Fit | null>(null)
 
@@ -22,7 +22,7 @@ export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, 
     held.current = heldFit(zoomedIn, held.current, shown.current)
     const next = enabled && stage && phraseElement && legendElement && controlsElement ? measureFit(stage, phraseElement, legendElement, controlsElement, ratio, held.current) : null
     shown.current = next
-    setBlock(previous => (sameBlock(previous, next?.block ?? null) ? previous : (next?.block ?? null)))
+    setFit(previous => (sameFit(previous, next) ? previous : next))
   }, [enabled, ratio, zoomedIn, svg, phrase, legend, controls])
 
   useLayoutEffect(measure)
@@ -34,7 +34,7 @@ export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, 
     return () => observer.disconnect()
   }, [enabled, measure, svg, phrase, legend, controls])
 
-  return block
+  return fit
 }
 
 function measureFit(svg: SVGSVGElement, phrase: HTMLElement, legend: HTMLElement, controls: HTMLElement, ratio: number, held: Fit | null): Fit | null {

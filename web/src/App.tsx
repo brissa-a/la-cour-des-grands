@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from "react"
 import { AddressBlock } from "./address/AddressBlock.tsx"
 import type { Located } from "./address/lookup.ts"
 import { createLookupSources } from "./address/sources.ts"
@@ -19,6 +19,7 @@ import { Stage } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
 import { SideLegend } from "./layout/SideLegend.tsx"
 import { drawnEmptySeats, highlightOf, sideLegendOf } from "./layout/sideLegend.ts"
+import { revealShift } from "./layout/reveal.ts"
 import { useBlockFit } from "./layout/useBlockFit.ts"
 import { VoteHeader } from "./layout/VoteHeader.tsx"
 import { VoteLine } from "./layout/VoteLine.tsx"
@@ -28,7 +29,7 @@ import type { FigureArea } from "./layout/freeArea.ts"
 import { useStageFrame } from "./layout/useStageFrame.ts"
 import { useStaging } from "./layout/useStaging.ts"
 import { useMediaQuery } from "./layout/useMediaQuery.ts"
-import { keyZoom } from "./layout/zoom.ts"
+import { keyZoom, zoomRoom } from "./layout/zoom.ts"
 import type { Paint } from "./paint/paint.ts"
 import { colorWith, type Colored } from "./paint/registry.ts"
 import { ConfigButton, ConfigPanel } from "./config/ConfigPanel.tsx"
@@ -153,18 +154,23 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const phraseRef = useRef<HTMLDivElement>(null)
   const legendRef = useRef<HTMLDivElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
+  const textsRef = useRef<HTMLDivElement>(null)
   const zoomControl = useRef<ZoomControl>(null)
   const [zoomedIn, setZoomedIn] = useState(false)
   const boxed = chrome.kind === "full" && !narrow
   const { box } = assembly.background
-  const block = useBlockFit(boxed, box.width / box.height, zoomedIn, { svg: svgRef, phrase: phraseRef, legend: legendRef, controls: controlsRef })
+  const fit = useBlockFit(boxed, box.width / box.height, zoomedIn, { svg: svgRef, phrase: phraseRef, legend: legendRef, controls: controlsRef })
+  const block = fit?.block ?? null
   const figureArea = useMemo<FigureArea>(
     () => (boxed ? { kind: "boxed", box: block?.figure ?? null } : { kind: "free", clearance: stageClearance(chrome) }),
     [boxed, block, chrome],
   )
   const framing = useStageFrame(svgRef, screen, figureArea)
   const frame = framing.kind === "fitted" ? framing.frame : null
-  const zoom = useMemo<ZoomInput>(() => ({ screen, room: frame, control: zoomControl, onZoomed: setZoomedIn }), [screen, frame])
+  const zoom = useMemo<ZoomInput>(
+    () => ({ screen, room: frame && zoomRoom(frame, fit), carried: textsRef, control: zoomControl, onZoomed: setZoomedIn }),
+    [screen, frame, fit],
+  )
 
   const order = useMemo(() => (settled && chosenColored ? rankThenName(chosenColored.paint, sitting) : null), [settled, chosenColored, sitting])
   const arrangement = useMemo(
@@ -303,6 +309,15 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   }
 
   const zoomBy = (logFactor: number) => zoomControl.current?.by(logFactor, figureCenter())
+
+  const revealFocused = ({ target }: FocusEvent) => {
+    const stage = svgRef.current?.getBoundingClientRect()
+    const controls = controlsRef.current?.getBoundingClientRect()
+    if (!zoomedIn || !stage || !controls || !(target instanceof HTMLElement) || !target.matches(":focus-visible")) return
+    const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect()).filter(rect => rect.width > 0 && rect.height > 0)
+    const shift = revealShift(target.getBoundingClientRect(), stage, [controls, ...overlays])
+    if (shift) zoomControl.current?.slide(shift)
+  }
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -565,23 +580,27 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
               onZoom={zoomBy}
               onWhole={() => zoomControl.current?.whole(figureCenter())}
             />
-            <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width, scale: `${block.scale}` } : UNPLACED}>
-              <div ref={phraseRef}>
-                <PhraseBar phrase={phrase} onPick={pickInPhrase} />
-              </div>
-            </div>
-            <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top, scale: `${block.scale}` } : UNPLACED}>
-              <div ref={legendRef}>
-                {sideLegend && (
-                  <SideLegend
-                    key={`${sourceKey(colored.reading.source)} ${vote?.vote.id ?? ""}`}
-                    legend={sideLegend}
-                    colorOf={colored.paint.colorOf}
-                    store={preview}
-                    selected={ringed}
-                    onLight={setLegendLit}
-                  />
-                )}
+            <div className="block-texts">
+              <div className="block-zoom" ref={textsRef} onFocus={revealFocused}>
+                <div className="block-phrase" data-obstacle="" style={block ? { left: block.phrase.left, top: block.phrase.top, width: block.phrase.width, scale: `${block.scale}` } : UNPLACED}>
+                  <div ref={phraseRef}>
+                    <PhraseBar phrase={phrase} onPick={pickInPhrase} />
+                  </div>
+                </div>
+                <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top, scale: `${block.scale}` } : UNPLACED}>
+                  <div ref={legendRef}>
+                    {sideLegend && (
+                      <SideLegend
+                        key={`${sourceKey(colored.reading.source)} ${vote?.vote.id ?? ""}`}
+                        legend={sideLegend}
+                        colorOf={colored.paint.colorOf}
+                        store={preview}
+                        selected={ringed}
+                        onLight={setLegendLit}
+                      />
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </>

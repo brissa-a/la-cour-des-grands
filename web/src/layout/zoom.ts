@@ -1,5 +1,6 @@
 import type { Frame, Screen } from "../forms/form.ts"
-import type { Point } from "../preview/placement.ts"
+import type { Point, Rect } from "../preview/placement.ts"
+import type { Fit } from "./block.ts"
 import type { FigureArea } from "./freeArea.ts"
 
 export type ZoomView = { readonly x: number; readonly y: number; readonly scale: number }
@@ -22,18 +23,32 @@ export function scaleRange(screen: Screen): ScaleRange {
   return { least: screen === "desktop" ? 1 : PHONE_LEAST, most: MOST }
 }
 
-export type ZoomRoom = Pick<Frame, "area" | "px">
+// In the svg's units: what zooms with the figure, and the part of it on the stage.
+export type ZoomRoom = { readonly all: Rect; readonly seen: Rect; readonly px: number }
 
 export type ZoomBounds = { readonly screen: Screen; readonly room: ZoomRoom | null }
 
-// As in the mockup, the zoomed figure on a computer always covers its room, so a zoom-out wherever it is centred comes home without a jump.
+// On a computer the phrase and the legend zoom with the figure: the room is their whole block, mapped from the stage's pixels to the svg's units.
+export function zoomRoom({ area, px }: Pick<Frame, "area" | "px">, fit: Pick<Fit, "block" | "extent" | "seen"> | null): ZoomRoom {
+  if (!fit) return { all: area, seen: area, px }
+  const { figure } = fit.block
+  const inSvg = (rect: Rect): Rect => ({
+    left: area.left + (rect.left - figure.left) * px,
+    top: area.top + (rect.top - figure.top) * px,
+    right: area.left + (rect.right - figure.left) * px,
+    bottom: area.top + (rect.bottom - figure.top) * px,
+  })
+  return { all: inSvg(fit.extent), seen: inSvg(fit.seen), px }
+}
+
+// As in the mockup, the zoomed block on a computer always covers the part of it on the stage, so a zoom-out wherever it is centred comes home without a jump.
 function bounded(view: ZoomView, { screen, room }: ZoomBounds): ZoomView {
   if (screen !== "desktop") return view
   if (view.scale <= 1 + SETTLED) return WHOLE_VIEW
   if (!room) return view
-  const { area } = room
-  const rest = 1 - view.scale
-  return { x: clamp(view.x, area.right * rest, area.left * rest), y: clamp(view.y, area.bottom * rest, area.top * rest), scale: view.scale }
+  const { all, seen } = room
+  const { scale } = view
+  return { x: clamp(view.x, seen.right - scale * all.right, seen.left - scale * all.left), y: clamp(view.y, seen.bottom - scale * all.bottom, seen.top - scale * all.top), scale }
 }
 
 export function zoomedAround(view: ZoomView, center: Point, factor: number, bounds: ZoomBounds): ZoomView {
@@ -54,7 +69,16 @@ export function followingRoom(view: ZoomView, from: ZoomRoom | null, bounds: Zoo
   if (bounds.screen !== "desktop" || !from || !to) return zoomedAround(view, ORIGIN, 1, bounds)
   const rest = 1 - view.scale
   const carried = (offset: number, was: number, is: number) => (offset / from.px + rest * (is / to.px - was / from.px)) * to.px
-  return zoomedAround({ x: carried(view.x, from.area.left, to.area.left), y: carried(view.y, from.area.top, to.area.top), scale: view.scale }, ORIGIN, 1, bounds)
+  return zoomedAround({ x: carried(view.x, from.all.left, to.all.left), y: carried(view.y, from.all.top, to.all.top), scale: view.scale }, ORIGIN, 1, bounds)
+}
+
+// The svg's units on the stage: `scale` pixels to the unit, its origin at `origin` from the stage's top left corner.
+export type SvgOnStage = { readonly scale: number; readonly origin: Point }
+
+// The same view in the stage's pixels, for the phrase and the legend laid out over the svg.
+export function onStage(view: ZoomView, { scale, origin }: SvgOnStage): ZoomView {
+  const rest = 1 - view.scale
+  return { x: scale * view.x + rest * origin.x, y: scale * view.y + rest * origin.y, scale: view.scale }
 }
 
 export function zoomedIn(view: ZoomView): boolean {

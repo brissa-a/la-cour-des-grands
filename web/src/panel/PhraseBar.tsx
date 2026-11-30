@@ -137,10 +137,12 @@ function OptionItem({ option, ref, onPick }: OptionProps) {
   )
 }
 
+// The menu's translation is drawn at the scale of the zoomed, maybe shrunk, phrase around it.
 function keepInStage(menu: HTMLElement) {
   menu.style.translate = ""
   const stage = menu.closest(".stage")
-  if (!stage) return
+  const slot = menu.parentElement
+  if (!stage || !slot) return
   const shift = shiftInto(menu.getBoundingClientRect(), stage.getBoundingClientRect(), MENU_MARGIN)
-  if (shift !== 0) menu.style.translate = `${shift}px 0`
+  if (shift !== 0) menu.style.translate = `${shift / (slot.getBoundingClientRect().width / slot.offsetWidth)}px 0`
 }

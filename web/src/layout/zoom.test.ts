@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { doubleClickZoom, followingRoom, keyZoom, scaleRange, slid, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
+import { doubleClickZoom, followingRoom, keyZoom, onStage, scaleRange, slid, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, zoomRoom, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
 
 const CENTER = { x: 300, y: 200 }
 const DESKTOP: ZoomBounds = { screen: "desktop", room: null }
 const PHONE: ZoomBounds = { screen: "phone", room: null }
 const ROOM = { left: 20, top: 10, right: 820, bottom: 530 }
-const ROOMED: ZoomBounds = { screen: "desktop", room: { area: ROOM, px: 1 } }
+const ROOMED: ZoomBounds = { screen: "desktop", room: { all: ROOM, seen: ROOM, px: 1 } }
 
 test("a step doubles or halves the scale, and a double-click on a computer zooms in, out with Shift", () => {
   assert.equal(Math.exp(ZOOM_STEP), 2)
@@ -52,22 +52,58 @@ test("zooming out around another point than the one zoomed into brings the figur
   let view = zoomedNearTheRightEdge
   for (const scale of [1.5, 1.1, 1.01, 1.002]) {
     view = zoomedAround(view, middle, scale / view.scale, ROOMED)
-    assert.ok(view.x <= ROOM.left * (1 - scale) && view.x >= ROOM.right * (1 - scale), `x at ${scale}`)
-    assert.ok(view.y <= ROOM.top * (1 - scale) && view.y >= ROOM.bottom * (1 - scale), `y at ${scale}`)
+    const near = 1e-9
+    assert.ok(view.x <= ROOM.left * (1 - scale) + near && view.x >= ROOM.right * (1 - scale) - near, `x at ${scale}`)
+    assert.ok(view.y <= ROOM.top * (1 - scale) + near && view.y >= ROOM.bottom * (1 - scale) - near, `y at ${scale}`)
   }
   assert.ok(Math.abs(view.x) < 2 && Math.abs(view.y) < 2, JSON.stringify(view))
   assert.equal(zoomedAround(view, middle, 1 / view.scale, ROOMED), WHOLE_VIEW)
 })
 
+test("a zoomed block cut by the stage's edge slides until either end of it, not only its part on the stage, reaches that part's edge", () => {
+  const seen = { ...ROOM, right: 620 }
+  const cut: ZoomBounds = { screen: "desktop", room: { all: ROOM, seen, px: 1 } }
+  const view = { x: -500, y: -300, scale: 2 }
+  assert.deepEqual(slid(view, { x: 3000, y: 3000 }, cut), { x: seen.left - 2 * ROOM.left, y: seen.top - 2 * ROOM.top, scale: 2 })
+  assert.deepEqual(slid(view, { x: -3000, y: -3000 }, cut), { x: seen.right - 2 * ROOM.right, y: seen.bottom - 2 * ROOM.bottom, scale: 2 })
+})
+
+test("on a computer the room is the phrase, figure and legend's block, mapped from the stage's pixels to the svg's units through the figure", () => {
+  const frame = { area: { left: 100, top: 50, right: 900, bottom: 450 }, px: 0.5 }
+  const figure = { left: 300, top: 200, right: 1900, bottom: 1000 }
+  const block = { scale: 1, figure, phrase: { left: 300, top: 120, width: 1600 }, legend: { left: 1920, top: 200 } }
+  const fit = { block, extent: { left: 300, top: 120, right: 2160, bottom: 1010 }, seen: { left: 360, top: 120, right: 2000, bottom: 1010 } }
+  assert.deepEqual(zoomRoom(frame, fit), {
+    all: { left: 100, top: 10, right: 1030, bottom: 455 },
+    seen: { left: 130, top: 10, right: 950, bottom: 455 },
+    px: 0.5,
+  })
+  assert.deepEqual(zoomRoom(frame, null), { all: frame.area, seen: frame.area, px: 0.5 })
+})
+
+test("the phrase and the legend over the svg are zoomed onto the very pixels the svg's own view puts their points on", () => {
+  const svg = { scale: 1.25, origin: { x: 40, y: -12 } }
+  const view = { x: -300, y: -140, scale: 3 }
+  const carried = onStage(view, svg)
+  assert.equal(carried.scale, 3)
+  for (const p of [{ x: 0, y: 0 }, { x: 120, y: 80 }, { x: -50, y: 900 }]) {
+    const stage = { x: svg.origin.x + svg.scale * p.x, y: svg.origin.y + svg.scale * p.y }
+    const zoomedSvg = { x: svg.origin.x + svg.scale * (view.x + view.scale * p.x), y: svg.origin.y + svg.scale * (view.y + view.scale * p.y) }
+    assert.ok(Math.abs(carried.x + carried.scale * stage.x - zoomedSvg.x) < 1e-9 && Math.abs(carried.y + carried.scale * stage.y - zoomedSvg.y) < 1e-9, JSON.stringify(p))
+  }
+  assert.deepEqual(onStage(WHOLE_VIEW, svg), WHOLE_VIEW)
+})
+
 test("a zoomed figure follows its room on the screen, by as many pixels as the room moved, though the svg's own scale changed", () => {
-  const from = { area: ROOM, px: 0.8 }
-  const to = { area: { left: -280, top: 100, right: 920, bottom: 880 }, px: 1.2 }
+  const from = { all: ROOM, seen: ROOM, px: 0.8 }
+  const moved = { left: -280, top: 100, right: 920, bottom: 880 }
+  const to = { all: moved, seen: moved, px: 1.2 }
   const view = { x: -400, y: -300, scale: 3 }
   const followed = followingRoom(view, from, { screen: "desktop", room: to })
   const onScreen = (v: typeof view, px: number, p: { x: number; y: number }) => ({ x: (v.x + v.scale * p.x) / px, y: (v.y + v.scale * p.y) / px })
   const dot = { x: 500, y: 300 }
-  const relaid = { x: to.area.left + (dot.x - ROOM.left) * 1.5, y: to.area.top + (dot.y - ROOM.top) * 1.5 }
-  const roomMoved = { x: to.area.left / to.px - ROOM.left / from.px, y: to.area.top / to.px - ROOM.top / from.px }
+  const relaid = { x: moved.left + (dot.x - ROOM.left) * 1.5, y: moved.top + (dot.y - ROOM.top) * 1.5 }
+  const roomMoved = { x: moved.left / to.px - ROOM.left / from.px, y: moved.top / to.px - ROOM.top / from.px }
   const was = onScreen(view, from.px, dot)
   const is = onScreen(followed, to.px, relaid)
   assert.ok(Math.abs(is.x - (was.x + roomMoved.x)) < 1e-9 && Math.abs(is.y - (was.y + roomMoved.y)) < 1e-9, JSON.stringify({ was, is, roomMoved }))
@@ -76,11 +112,11 @@ test("a zoomed figure follows its room on the screen, by as many pixels as the r
 })
 
 test("a phone still shrinks the figure to half and keeps it where it was slid, its room not followed", () => {
-  const phoneRoomed: ZoomBounds = { screen: "phone", room: { area: ROOM, px: 1 } }
+  const phoneRoomed: ZoomBounds = { screen: "phone", room: { all: ROOM, seen: ROOM, px: 1 } }
   assert.equal(scaleRange("phone").least, 0.5)
   assert.deepEqual(zoomedAround({ x: 0, y: 0, scale: 1 }, CENTER, 0.25, phoneRoomed), { x: 150, y: 100, scale: 0.5 })
   assert.deepEqual(slid({ x: 0, y: 0, scale: 2 }, { x: 5, y: -7 }, phoneRoomed), { x: 5, y: -7, scale: 2 })
-  assert.deepEqual(followingRoom({ x: -40, y: -20, scale: 2 }, { area: { ...ROOM, left: 0 }, px: 2 }, phoneRoomed), { x: -40, y: -20, scale: 2 })
+  assert.deepEqual(followingRoom({ x: -40, y: -20, scale: 2 }, { all: { ...ROOM, left: 0 }, seen: ROOM, px: 2 }, phoneRoomed), { x: -40, y: -20, scale: 2 })
 })
 
 test("the scale stops at 20 on either screen", () => {
