@@ -66,3 +66,22 @@ test("a menu wider than the room left of the search keeps its start in the stage
 test("the search joined to the sheet, beside the stage, moves nothing inside it", () => {
   assert.equal(popupTranslate(box(792, 8), STAGE, 1, [{ left: 1000, top: 0, right: 1380, bottom: 60 }]), "")
 })
+
+test("a cover left of a menu, 8 px away or more, moves nothing; 7 px away it pushes the menu to the stage's start", () => {
+  const left = { left: 0, top: 0, right: 100, bottom: 60 }
+  assert.equal(popupTranslate(box(108, 20), STAGE, 1, [left]), "")
+  assert.equal(popupTranslate(box(107, 20), STAGE, 1, [left]), "-99px 0px")
+})
+
+test("a cover under a menu, 8 px away or more, moves nothing", () => {
+  const under = { left: 640, top: 300, right: 988, bottom: 360 }
+  assert.equal(popupTranslate(box(700, 192), STAGE, 1, [under]), "")
+  assert.equal(popupTranslate(box(700, 193), STAGE, 1, [under]), "-268px 0px")
+})
+
+test("a menu brought into the stage is pushed left of the search it then reaches, from above, below or the right", () => {
+  assert.equal(popupTranslate(box(700, -100), STAGE, 1, [SEARCH]), "-268px 108px")
+  const low = { left: 640, top: 700, right: 988, bottom: 760 }
+  assert.equal(popupTranslate(box(700, 750), STAGE, 1, [low]), "-268px -58px")
+  assert.equal(popupTranslate(box(900, 20), STAGE, 1, [SEARCH]), "-468px 0px")
+})

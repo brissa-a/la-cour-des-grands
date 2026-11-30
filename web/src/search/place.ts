@@ -22,5 +22,5 @@ export function fieldButton(place: SearchPlace, query: string): FieldButton {
 
 // Joined to the sheet, the search stands beside the stage, so the block and the open menus need not keep clear of it.
 export function aboveStage(place: SearchPlace): boolean {
-  return place.kind === "floating" && place.sheet === null
+  return place.kind === "floating" && !place.sheet
 }

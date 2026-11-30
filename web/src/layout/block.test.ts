@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { blockOnStage, fitBlock, heldFit, sameFit, settledFit, type Block, type Fit } from "./block.ts"
+import { blockOnStage, fitBlock, heldFit, sameFit, settledFit, type Block, type Fit, type Shown } from "./block.ts"
 
 const AREA = { left: 16, top: 16, right: 1044, bottom: 816 }
 const OFF_STAGE = { left: -100, top: -100, right: -90, bottom: -90 }
@@ -320,25 +320,29 @@ test("a fit called for again by the phrase of the fit after it is a flicker: the
   const a = { fit: FIT_A, phraseHeight: 156 }
   const b = { fit: FIT_B, phraseHeight: 232 }
   const aAgain = { fit: { ...FIT_A }, phraseHeight: 156 }
-  assert.equal(settledFit(a, b, aAgain), b)
+  assert.equal(settledFit({ older: a, current: b }, aAgain), b)
   const bAgain = { fit: { ...FIT_B }, phraseHeight: 232 }
-  assert.equal(settledFit(b, a, bAgain), bAgain)
+  assert.equal(settledFit({ older: b, current: a }, bAgain), bAgain)
 })
 
 test("in a flicker between fits made for phrases of the same height, the fit shown stays", () => {
   const a = { fit: FIT_A, phraseHeight: 156 }
   const b = { fit: FIT_B, phraseHeight: 156 }
-  assert.equal(settledFit(a, b, { fit: FIT_A, phraseHeight: 156 }), b)
+  assert.equal(settledFit({ older: a, current: b }, { fit: FIT_A, phraseHeight: 156 }), b)
 })
 
-test("a new fit, the same fit again, or a first fit is taken as it comes", () => {
+test("a new fit, the same fit again, a fit after a new frame or a first fit is taken as it comes", () => {
   const a = { fit: FIT_A, phraseHeight: 156 }
   const b = { fit: FIT_B, phraseHeight: 232 }
   const c = { fit: { ...FIT_A, block: { ...FIT_A.block, scale: 0.8 } }, phraseHeight: 300 }
-  assert.equal(settledFit(a, b, c), c)
+  assert.equal(settledFit({ older: a, current: b }, c), c)
   const bAgain = { fit: FIT_B, phraseHeight: 100 }
-  assert.equal(settledFit(a, b, bAgain), bAgain)
-  assert.equal(settledFit(null, b, a), a)
-  assert.equal(settledFit(b, null, a), a)
-  assert.equal(settledFit(null, null, a), a)
+  assert.equal(settledFit({ older: a, current: b }, bAgain), bAgain)
+  assert.equal(settledFit({ older: null, current: b }, a), a)
+  assert.equal(settledFit(null, a), a)
 })
+
+export const impossibleShown: readonly Shown[] = [
+  // @ts-expect-error a fit shown before, with none shown since
+  { older: { fit: FIT_A, phraseHeight: 156 }, current: null },
+]
