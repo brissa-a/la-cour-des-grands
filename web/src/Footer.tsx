@@ -14,6 +14,7 @@ export function Footer({ generated, settings }: { generated: IsoDate | null; set
           Recherche par adresse : géocodage par le service de l'IGN (Géoplateforme), circonscriptions d'après les contours et la liste électorale publiés
           par l'INSEE (2022).
         </p>
+        <p>Carte : INSEE, contours des circonscriptions législatives (3 mai 2022).</p>
       </details>
       <p className="footer-links">
         <a href="https://github.com/brissa-a/la-cour-des-grands" target="_blank" rel="noreferrer">

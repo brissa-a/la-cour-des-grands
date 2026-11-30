@@ -39,7 +39,7 @@ The `photos` job downloads each deputy's official photo (`output/photos/original
 <root>/v2/
   current.json                 {"version":"<40 hex>","publishedAt":"<ISO 8601 UTC>"}
   <version>/                   one complete, immutable snapshot
-    catalog.json, deputies/…, votes/…, seats/…, communes/…
+    catalog.json, deputies/…, votes/…, seats/…, communes/…, constituencies/…
     photos/<deputy id>.webp
   .store/<sha256>              one read-only copy of each file content, hard-linked into the snapshots
   .rejected/<version>/         snapshots the guards refused, the 3 newest
@@ -73,9 +73,11 @@ Before `current.json` moves, the candidate is checked, against the current versi
 
 - at least 550 deputies, and no more than 2 % fewer than in the current version;
 - no fewer votes than in the current version;
+- at least 550 constituencies on the map (`constituencies/map.geojson`), and no fewer than in the current version;
 - every entry and every column of the current catalog still there;
 - no empty file;
-- each catalog entry matches its file: size, row count, header;
+- each catalog entry matches its file: size, row count, header; in a GeoJSON file, each feature's properties are the key then the catalog's columns, in that order;
+- each GeoJSON feature is a MultiPolygon of closed rings, each of at least four [longitude, latitude] positions within ±180 and ±90;
 - every file the catalog references exists, and every value of an `image` column is the path of a file of the snapshot;
 - no more than 5 % fewer filled values in an `image` column (the photos) than in the current version.
 

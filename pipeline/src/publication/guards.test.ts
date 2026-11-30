@@ -4,7 +4,17 @@ import { test } from "node:test";
 import { filesUnder } from "./files.ts";
 import { type Candidate, type Refusal, type Snapshot, countsOf, describeRefusal, readSnapshotCatalog, refusalsOf } from "./guards.ts";
 import { snapshotPath } from "./paths.ts";
-import { COUNTED, type CatalogJson, type Contents, standard, temporaryDir, writeSnapshot } from "./snapshots.fixture.ts";
+import {
+  COUNTED,
+  type CatalogJson,
+  type Contents,
+  constituencyFeature,
+  constituencyMap,
+  square,
+  standard,
+  temporaryDir,
+  writeSnapshot,
+} from "./snapshots.fixture.ts";
 
 async function candidate(contents: Contents, edit?: (catalog: CatalogJson) => void): Promise<Candidate> {
   const dir = await temporaryDir();
@@ -113,16 +123,86 @@ test("a generated-columns file must have its key and as many columns as the cata
 });
 
 test("a GeoJSON file must hold as many features as the catalog counts rows", async () => {
-  const contents = standard();
-  const geojson = '{"type":"FeatureCollection","features":[\n{"type":"Feature"},\n{"type":"Feature"}\n]}\n';
-  const withContours = (rows: number) => (c: CatalogJson) => {
-    c.files.push({ file: "communes/contours.geojson", key: "commune", rows, size: Buffer.byteLength(geojson), geometry: "MultiPolygon", features: [] });
-  };
-  const files = { ...contents.files, "communes/contours.geojson": geojson };
-  assert.deepEqual(await refusalsOf(await candidate({ ...contents, files }, withContours(2)), null, COUNTED), []);
-  assert.deepEqual(await refusalsOf(await candidate({ ...contents, files }, withContours(3)), null, COUNTED), [
-    { guard: "catalog-mismatch", file: "communes/contours.geojson", field: "rows", catalog: "3", actual: "2" },
+  const refusals = await refusalsOf(
+    await candidate(standard(), (c) => {
+      entry(c, "constituencies/map.geojson").rows = 559;
+    }),
+    null,
+    COUNTED,
+  );
+  assert.deepEqual(refusals, [{ guard: "catalog-mismatch", file: "constituencies/map.geojson", field: "rows", catalog: "559", actual: "558" }]);
+});
+
+const withMap = (features: readonly unknown[]): Contents => ({ ...standard(), maps: [constituencyMap(features)] });
+
+const valid = Array.from({ length: 557 }, (_, i) => constituencyFeature(`02-${i + 1}`));
+
+test("each GeoJSON feature must carry the key and the catalog's columns as its properties, in their order, and is named by its rank when it has no key", async () => {
+  const feature = constituencyFeature("01-1");
+  const reordered = { ...feature, properties: { constituency: "01-1", point_lat: 48.05, point_lon: 2.05 } };
+  assert.deepEqual(await refusalsOf(await candidate(withMap([...valid, reordered])), null, COUNTED), [
+    {
+      guard: "catalog-mismatch",
+      file: "constituencies/map.geojson",
+      field: "header",
+      catalog: "constituency,point_lon,point_lat",
+      actual: "constituency,point_lat,point_lon",
+    },
   ]);
+  const bare = { type: "Feature" };
+  assert.deepEqual(await refusalsOf(await candidate(withMap([...valid, bare])), null, COUNTED), [
+    { guard: "catalog-mismatch", file: "constituencies/map.geojson", field: "header", catalog: "constituency,point_lon,point_lat", actual: "" },
+    { guard: "geometry-invalid", file: "constituencies/map.geojson", features: ["#558"] },
+  ]);
+});
+
+test("a GeoJSON feature whose geometry is not a MultiPolygon of closed rings of at least four longitude, latitude positions is refused", async () => {
+  const [ring = []] = square(2, 48);
+  const [first = [], second = [], third = []] = ring;
+  const broken: [string, unknown][] = [
+    ["empty", []],
+    ["empty polygon", [[]]],
+    ["not a list", [{}]],
+    ["open", [[ring.slice(0, -1).concat([[2.01, 48]])]]],
+    ["three positions", [[[first, second, first]]]],
+    ["a broken hole", [[ring, [first, second, first]]]],
+    ["a broken second polygon", [square(2, 48), [[]]]],
+    ["three numbers", [[[...ring.slice(0, -1).map((p) => [...p, 0]), [...first, 0]]]]],
+    ["one number", [[[[2], [2.1], [2.05], [2]]]]],
+    ["a text", [[[["2", 48], second, third, ["2", 48]]]]],
+    ["east of 180", [[[[180.1, 48], second, third, [180.1, 48]]]]],
+    ["north of 90", [[[[2, 90.1], second, third, [2, 90.1]]]]],
+    ["a list as latitude", [[[[2, [48]], second, third, [2, [48]]]]]],
+  ];
+  for (const [what, coordinates] of broken) {
+    const refusals = await refusalsOf(await candidate(withMap([...valid, constituencyFeature("01-1", coordinates)])), null, COUNTED);
+    assert.deepEqual(refusals, [{ guard: "geometry-invalid", file: "constituencies/map.geojson", features: ["01-1"] }], what);
+  }
+  const polygon = { ...constituencyFeature("01-1"), geometry: { type: "Polygon", coordinates: [square(2, 48)] } };
+  assert.deepEqual(guards(await refusalsOf(await candidate(withMap([...valid, polygon])), null, COUNTED)), ["geometry-invalid"]);
+  const edges = [
+    [-180, -90],
+    [180, -90],
+    [180, 90],
+    [-180, -90],
+  ];
+  const twoPolygons = [square(2, 48), [ring, edges]];
+  assert.deepEqual(await refusalsOf(await candidate(withMap([...valid, constituencyFeature("01-1", twoPolygons)])), null, COUNTED), []);
+});
+
+test("a map with fewer than 550 constituencies is refused even without a current version, and losing one of the current map is refused", async () => {
+  assert.deepEqual(await refusalsOf(await candidate(standard({ constituencies: 550 })), null, COUNTED), []);
+  assert.deepEqual(await refusalsOf(await candidate(standard({ constituencies: 549 })), null, COUNTED), [
+    { guard: "constituencies-below-floor", candidate: 549 },
+  ]);
+  const contents = standard();
+  assert.deepEqual(await refusalsOf(await candidate({ ...contents, maps: [] }), null, COUNTED), [{ guard: "constituencies-below-floor", candidate: 0 }]);
+  const published = await current(standard({ constituencies: 558 }));
+  assert.deepEqual(await refusalsOf(await candidate(standard({ constituencies: 558 })), published, COUNTED), []);
+  assert.deepEqual(await refusalsOf(await candidate(standard({ constituencies: 557 })), published, COUNTED), [
+    { guard: "constituencies-drop", current: 558, candidate: 557 },
+  ]);
+  assert.deepEqual(await refusalsOf(await candidate(standard({ constituencies: 559 })), await current({ ...contents, maps: [] }), COUNTED), []);
 });
 
 test("a file the catalog references but the snapshot lacks is refused", async () => {
@@ -141,7 +221,7 @@ test("a photo value that is missing from the snapshot or is not a path inside it
   assert.deepEqual(refusals, [{ guard: "photos-missing", file: "deputies/init.csv", column: "photo", photos: [absolute, "photos/PA999.webp"] }]);
 });
 
-test("losing more than 5 % of the current photos is refused, a photo column the current version lacks is not compared", async () => {
+test("losing more than 5 % of the current photos is refused; a photo column or a file the current version lacks, or a column that is no longer a photo, is not compared", async () => {
   const published = await current(standard({ photos: 100 }));
   assert.deepEqual(await refusalsOf(await candidate(standard({ photos: 95 })), published, COUNTED), []);
   assert.deepEqual(await refusalsOf(await candidate(standard({ photos: 94 })), published, COUNTED), [
@@ -158,6 +238,13 @@ test("losing more than 5 % of the current photos is refused, a photo column the 
   const contents = standard({ photos: 100 });
   const photoAsText = { ...contents, tables: contents.tables.map((t) => ({ ...t, columns: t.columns.map((c) => (c.name === "photo" ? { ...c, type: "text" } : c)) })) };
   assert.deepEqual(await refusalsOf(await candidate(standard({ photos: 0 })), await current(photoAsText), COUNTED), []);
+  const emptiedText = { ...photoAsText, tables: photoAsText.tables.map((t) => (t.file === "deputies/init.csv" ? { ...t, rows: t.rows.map((r) => [r[0] ?? "", "", "M."]) } : t)) };
+  assert.deepEqual(await refusalsOf(await candidate(emptiedText), published, COUNTED), []);
+  const withLinks: Contents = {
+    ...contents,
+    tables: [...contents.tables, { file: "deputies/links.csv", key: "deputy_id", columns: [{ name: "url", type: "image" }], rows: [["PA1", ""]] }],
+  };
+  assert.deepEqual(await refusalsOf(await candidate(withLinks), await current(contents), COUNTED), []);
 });
 
 test("the counts give the candidate's deputies and votes, and the votes absent from the current version", async () => {
@@ -173,6 +260,9 @@ test("each refusal is described with the file and the figures that locate the fa
     [{ guard: "deputies-below-floor", candidate: 549 }, ["549", "550"]],
     [{ guard: "deputies-drop", current: 1000, candidate: 979 }, ["979", "1000", "2 %"]],
     [{ guard: "votes-drop", current: 3, candidate: 2 }, ["2 votes", "3"]],
+    [{ guard: "constituencies-below-floor", candidate: 549 }, ["549 constituencies", "550"]],
+    [{ guard: "constituencies-drop", current: 558, candidate: 557 }, ["557 constituencies", "558"]],
+    [{ guard: "geometry-invalid", file, features: ["a", "b", "c", "d", "e", "f"] }, [file, "6 features", "(a, b, c, d, e)"]],
     [{ guard: "entry-missing", file }, [file, "current catalog"]],
     [{ guard: "column-missing", file, column: "civility" }, [file, "civility"]],
     [{ guard: "file-missing", file }, [file, "missing"]],

@@ -14,11 +14,17 @@ export type Table = {
   readonly rows: readonly (readonly string[])[];
 };
 
-export type Contents = { readonly tables: readonly Table[]; readonly files: Readonly<Record<string, string>> };
+export type GeoTable = { readonly file: string; readonly key: string; readonly columns: readonly Column[]; readonly features: readonly unknown[] };
+
+export type Contents = { readonly tables: readonly Table[]; readonly maps: readonly GeoTable[]; readonly files: Readonly<Record<string, string>> };
 
 export type CatalogJson = { generated: string; files: Record<string, unknown>[] };
 
-export const COUNTED: CountedFiles = { deputies: snapshotPath("deputies/init.csv"), votes: snapshotPath("votes/votes.csv") };
+export const COUNTED: CountedFiles = {
+  deputies: snapshotPath("deputies/init.csv"),
+  votes: snapshotPath("votes/votes.csv"),
+  constituencies: snapshotPath("constituencies/map.geojson"),
+};
 
 export const temporaryDir = (): Promise<string> => mkdtemp(`${tmpdir()}/lcdg-publication-`);
 
@@ -30,6 +36,9 @@ async function put(dir: string, file: string, content: string): Promise<void> {
   await mkdir(dirname(`${dir}/${file}`), { recursive: true });
   await writeFile(`${dir}/${file}`, content);
 }
+
+const catalogFeatures = (columns: readonly Column[]) =>
+  columns.map((c) => ({ title: c.name, type: c.type, column: c.name, ...(c.values === undefined ? {} : { values: c.values }) }));
 
 export async function writeSnapshot(dir: string, contents: Contents, edit: (catalog: CatalogJson) => void = () => undefined): Promise<void> {
   const catalog: CatalogJson = { generated: "2026-11-07", files: [] };
@@ -43,7 +52,21 @@ export async function writeSnapshot(dir: string, contents: Contents, edit: (cata
       rows: table.rows.length,
       size: Buffer.byteLength(content),
       gzipSize: 1,
-      features: table.columns.map((c) => ({ title: c.name, type: c.type, column: c.name, ...(c.values === undefined ? {} : { values: c.values }) })),
+      features: catalogFeatures(table.columns),
+    });
+  }
+  for (const map of contents.maps) {
+    const content = `{"type":"FeatureCollection","features":[\n${map.features.map((f) => JSON.stringify(f)).join(",\n")}\n]}\n`;
+    await put(dir, map.file, content);
+    catalog.files.push({
+      file: map.file,
+      entity: map.key,
+      key: map.key,
+      rows: map.features.length,
+      size: Buffer.byteLength(content),
+      gzipSize: 1,
+      features: catalogFeatures(map.columns),
+      geometry: "MultiPolygon",
     });
   }
   for (const [file, content] of Object.entries(contents.files)) await put(dir, file, content);
@@ -51,8 +74,36 @@ export async function writeSnapshot(dir: string, contents: Contents, edit: (cata
   await put(dir, "catalog.json", JSON.stringify(catalog, null, 1) + "\n");
 }
 
-export function standard(options: { deputies?: number; votes?: readonly string[]; photos?: number; extra?: string } = {}): Contents {
-  const { deputies = 600, votes = ["V1", "V2", "V3"], photos = 3, extra = "" } = options;
+export const square = (lon: number, lat: number) => [
+  [
+    [lon, lat],
+    [lon + 0.1, lat],
+    [lon + 0.1, lat + 0.1],
+    [lon, lat + 0.1],
+    [lon, lat],
+  ],
+];
+
+export const constituencyFeature = (constituency: string, coordinates: unknown = [square(2, 48)]) => ({
+  type: "Feature",
+  properties: { constituency, point_lon: 2.05, point_lat: 48.05 },
+  geometry: { type: "MultiPolygon", coordinates },
+});
+
+export const constituencyMap = (features: readonly unknown[]): GeoTable => ({
+  file: "constituencies/map.geojson",
+  key: "constituency",
+  columns: [
+    { name: "point_lon", type: "number" },
+    { name: "point_lat", type: "number" },
+  ],
+  features,
+});
+
+export function standard(
+  options: { deputies?: number; votes?: readonly string[]; photos?: number; constituencies?: number; extra?: string } = {},
+): Contents {
+  const { deputies = 600, votes = ["V1", "V2", "V3"], photos = 3, constituencies = 558, extra = "" } = options;
   const ids = Array.from({ length: deputies }, (_, i) => `PA${i + 1}`);
   const photographed = ids.slice(0, photos);
   return {
@@ -68,6 +119,7 @@ export function standard(options: { deputies?: number; votes?: readonly string[]
       },
       { file: "votes/votes.csv", key: "vote_id", columns: [{ name: "title", type: "text" }], rows: votes.map((v) => [v, `vote ${v}${extra}`]) },
     ],
+    maps: [constituencyMap(Array.from({ length: constituencies }, (_, i) => constituencyFeature(`01-${i + 1}`)))],
     files: {
       "deputies/values/civility.csv": "value,label_fr\nM.,M.\n",
       ...Object.fromEntries(photographed.map((id) => [`photos/${id}.webp`, `photo of ${id}`])),

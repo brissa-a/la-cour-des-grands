@@ -242,6 +242,14 @@ The same line can go in `web/.env.development.local`, which git ignores. `server
 - `npm run check` and `npm test` pass in `web/`; the pipeline's typecheck, tests and validations pass.
 - Nothing is pushed until Alexis approves the data push.
 
+## Constituency map data
+
+Published by the pipeline, drawn by nothing yet (the "sur la carte" layout comes next).
+
+- `constituencies/map.geojson`: one MultiPolygon feature per constituency with an INSEE contour, 558 of 577 (none for the 11 abroad, Saint-Pierre-et-Miquelon, Saint-Barthélemy and Saint-Martin, Wallis-et-Futuna, French Polynesia and New Caledonia). Properties `constituency` (`33-2` format), `point_lon` and `point_lat`: the point inside the contour farthest from its edges, not spread apart from its neighbours (the front does that, `web/src/layout/spread.ts`, since it depends on the insets it draws).
+- From INSEE's contours of 3 May 2022. Each contour is simplified to at most 1.5 % of its constituency's width, between 25 and 500 m, islands and lakes under 0.5 km² left out, at 4 decimals; two neighbours share one border. About 940 kB, 250 kB gzipped.
+- Catalog: entity `constituency`, `geometry: "MultiPolygon"`. The footer names the source: "Carte : INSEE, contours des circonscriptions législatives (3 mai 2022)."
+
 ## Later increments
 
 - User imports (IndexedDB, "Mes données").

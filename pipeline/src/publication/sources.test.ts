@@ -24,6 +24,7 @@ test("a snapshot takes the files of the catalog and each given deputy's photo fr
       [snapshotPath("deputies/init.csv"), `${output}/deputies/init.csv`],
       [snapshotPath("deputies/values/civility.csv"), `${output}/deputies/values/civility.csv`],
       [snapshotPath("votes/votes.csv"), `${output}/votes/votes.csv`],
+      [snapshotPath("constituencies/map.geojson"), `${output}/constituencies/map.geojson`],
       [snapshotPath("photos/PA1.webp"), "output/photos/PA1.webp"],
       [snapshotPath("photos/PA2.webp"), "output/photos/uncut/PA2.webp"],
     ]),

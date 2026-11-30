@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 import { catalog } from "./core/catalog.ts";
 import { OUTPUT_DIR } from "./core/csv.ts";
 import type { Job } from "./core/job.ts";
+import { constituencyMapFile } from "./jobs/constituencyMap.ts";
 import { room } from "./jobs/hemicycle.ts";
 import { init } from "./jobs/init.ts";
 import { cutoutProcesses, photos } from "./jobs/photos.ts";
@@ -33,7 +34,7 @@ if (target !== null) {
 }
 
 const root = options.dataRoot;
-const counted = { deputies: snapshotPath(init.name), votes: snapshotPath(votesCatalog.name) };
+const counted = { deputies: snapshotPath(init.name), votes: snapshotPath(votesCatalog.name), constituencies: snapshotPath(constituencyMapFile.name) };
 const now = () => new Date();
 
 async function build(): Promise<Built> {

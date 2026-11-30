@@ -1,16 +1,17 @@
 import { readFile } from "node:fs/promises";
 import { parseDelimited } from "../core/delimited.ts";
-import { fieldOf, list, parseJson } from "../core/json.ts";
+import { fieldOf, isList, isRecord, list, parseJson } from "../core/json.ts";
 import { isMissing } from "./files.ts";
-import { CATALOG_FILE, type CatalogEntry, type SnapshotCatalog, parseCatalog } from "./catalog.ts";
+import { CATALOG_FILE, type CatalogEntry, type Column, type SnapshotCatalog, parseCatalog } from "./catalog.ts";
 import { type SnapshotPath, snapshotPath } from "./paths.ts";
 
 export const DEPUTY_FLOOR = 550;
 export const MAX_DEPUTY_DROP_PERCENT = 2;
 export const MAX_PHOTO_DROP_PERCENT = 5;
-const LISTED_PHOTOS = 5;
+export const CONSTITUENCY_FLOOR = 550;
+const LISTED = 5;
 
-export type CountedFiles = { readonly deputies: SnapshotPath; readonly votes: SnapshotPath };
+export type CountedFiles = { readonly deputies: SnapshotPath; readonly votes: SnapshotPath; readonly constituencies: SnapshotPath };
 
 export type Snapshot = { readonly dir: string; readonly catalog: SnapshotCatalog };
 
@@ -24,11 +25,14 @@ export type Refusal =
   | { readonly guard: "deputies-below-floor"; readonly candidate: number }
   | { readonly guard: "deputies-drop"; readonly current: number; readonly candidate: number }
   | { readonly guard: "votes-drop"; readonly current: number; readonly candidate: number }
+  | { readonly guard: "constituencies-below-floor"; readonly candidate: number }
+  | { readonly guard: "constituencies-drop"; readonly current: number; readonly candidate: number }
   | { readonly guard: "entry-missing"; readonly file: SnapshotPath }
   | { readonly guard: "column-missing"; readonly file: SnapshotPath; readonly column: string }
   | { readonly guard: "file-missing"; readonly file: SnapshotPath }
   | { readonly guard: "file-empty"; readonly file: SnapshotPath }
   | { readonly guard: "catalog-mismatch"; readonly file: SnapshotPath; readonly field: Mismatch; readonly catalog: string; readonly actual: string }
+  | { readonly guard: "geometry-invalid"; readonly file: SnapshotPath; readonly features: readonly string[] }
   | { readonly guard: "photos-missing"; readonly file: SnapshotPath; readonly column: string; readonly photos: readonly string[] }
   | { readonly guard: "photos-drop"; readonly file: SnapshotPath; readonly column: string; readonly current: number; readonly candidate: number };
 
@@ -40,6 +44,10 @@ export function describeRefusal(refusal: Refusal): string {
       return `${refusal.candidate} deputies against ${refusal.current} in the current version, a drop of more than ${MAX_DEPUTY_DROP_PERCENT} %`;
     case "votes-drop":
       return `${refusal.candidate} votes against ${refusal.current} in the current version`;
+    case "constituencies-below-floor":
+      return `${refusal.candidate} constituencies on the map, under the floor of ${CONSTITUENCY_FLOOR}`;
+    case "constituencies-drop":
+      return `${refusal.candidate} constituencies on the map against ${refusal.current} in the current version`;
     case "entry-missing":
       return `${refusal.file} is in the current catalog but not in the candidate's`;
     case "column-missing":
@@ -50,8 +58,10 @@ export function describeRefusal(refusal: Refusal): string {
       return `${refusal.file} is empty`;
     case "catalog-mismatch":
       return `${refusal.file}: the catalog says ${refusal.field} ${refusal.catalog}, the file has ${refusal.actual}`;
+    case "geometry-invalid":
+      return `${refusal.file}: ${refusal.features.length} features without a valid MultiPolygon (${refusal.features.slice(0, LISTED).join(", ")})`;
     case "photos-missing":
-      return `${refusal.file}: ${refusal.photos.length} ${refusal.column} values point to no file of the snapshot (${refusal.photos.slice(0, LISTED_PHOTOS).join(", ")})`;
+      return `${refusal.file}: ${refusal.photos.length} ${refusal.column} values point to no file of the snapshot (${refusal.photos.slice(0, LISTED).join(", ")})`;
     case "photos-drop":
       return `${refusal.file}: ${refusal.candidate} ${refusal.column} values against ${refusal.current} in the current version, a drop of more than ${MAX_PHOTO_DROP_PERCENT} %`;
   }
@@ -86,13 +96,18 @@ export async function countsOf(candidate: Snapshot, current: Snapshot | null, co
 function countRefusals(candidate: Snapshot, current: Snapshot | null, counted: CountedFiles): Refusal[] {
   const deputies = rowsOf(candidate.catalog, counted.deputies);
   const votes = rowsOf(candidate.catalog, counted.votes);
+  const constituencies = rowsOf(candidate.catalog, counted.constituencies);
   const refusals: Refusal[] = deputies < DEPUTY_FLOOR ? [{ guard: "deputies-below-floor", candidate: deputies }] : [];
+  if (constituencies < CONSTITUENCY_FLOOR) refusals.push({ guard: "constituencies-below-floor", candidate: constituencies });
   if (current === null) return refusals;
   const currentDeputies = rowsOf(current.catalog, counted.deputies);
   const currentVotes = rowsOf(current.catalog, counted.votes);
+  const currentConstituencies = rowsOf(current.catalog, counted.constituencies);
   if (deputies * 100 < currentDeputies * (100 - MAX_DEPUTY_DROP_PERCENT))
     refusals.push({ guard: "deputies-drop", current: currentDeputies, candidate: deputies });
   if (votes < currentVotes) refusals.push({ guard: "votes-drop", current: currentVotes, candidate: votes });
+  if (constituencies < currentConstituencies)
+    refusals.push({ guard: "constituencies-drop", current: currentConstituencies, candidate: constituencies });
   return refusals;
 }
 
@@ -140,11 +155,41 @@ async function csvRefusals(candidate: Candidate, entry: CatalogEntry): Promise<R
   return refusals;
 }
 
-async function geojsonRefusals(candidate: Candidate, entry: CatalogEntry): Promise<Refusal[]> {
+const isPosition = (value: unknown): boolean => {
+  if (!isList(value) || value.length !== 2) return false;
+  const [lon, lat] = value;
+  return typeof lon === "number" && typeof lat === "number" && Math.abs(lon) <= 180 && Math.abs(lat) <= 90;
+};
+
+const isClosedRing = (value: unknown): boolean =>
+  isList(value) && value.length >= 4 && value.every(isPosition) && String(value[0]) === String(value.at(-1));
+
+const isListOf = (value: unknown, valid: (item: unknown) => boolean): boolean => isList(value) && value.length > 0 && value.every(valid);
+
+const isMultiPolygon = (geometry: unknown): boolean =>
+  fieldOf(geometry, "type") === "MultiPolygon" && isListOf(fieldOf(geometry, "coordinates"), (polygon) => isListOf(polygon, isClosedRing));
+
+const propertyNames = (feature: unknown): string => {
+  const properties = fieldOf(feature, "properties");
+  return isRecord(properties) ? Object.keys(properties).join(",") : "";
+};
+
+async function geojsonRefusals(candidate: Candidate, entry: CatalogEntry, columns: readonly Column[]): Promise<Refusal[]> {
   const features = list(fieldOf(parseJson(await readFile(`${candidate.dir}/${entry.file}`, "utf8")), "features"), `${entry.file} features`);
-  return features.length === entry.rows
-    ? []
-    : [{ guard: "catalog-mismatch", file: entry.file, field: "rows", catalog: String(entry.rows), actual: String(features.length) }];
+  const refusals: Refusal[] =
+    features.length === entry.rows
+      ? []
+      : [{ guard: "catalog-mismatch", file: entry.file, field: "rows", catalog: String(entry.rows), actual: String(features.length) }];
+  const catalog = [entry.key, ...columns.map((c) => c.name)].join(",");
+  const odd = features.find((feature) => propertyNames(feature) !== catalog);
+  if (odd !== undefined) refusals.push({ guard: "catalog-mismatch", file: entry.file, field: "header", catalog, actual: propertyNames(odd) });
+  const invalid = features.flatMap((feature, i) => {
+    if (isMultiPolygon(fieldOf(feature, "geometry"))) return [];
+    const key = fieldOf(fieldOf(feature, "properties"), entry.key);
+    return [typeof key === "string" ? key : `#${i + 1}`];
+  });
+  if (invalid.length > 0) refusals.push({ guard: "geometry-invalid", file: entry.file, features: invalid });
+  return refusals;
 }
 
 async function entryRefusals(candidate: Candidate, entry: CatalogEntry): Promise<Refusal[]> {
@@ -153,7 +198,8 @@ async function entryRefusals(candidate: Candidate, entry: CatalogEntry): Promise
   if (size === undefined) return [{ guard: "file-missing", file: entry.file }, ...missing];
   if (size !== entry.size)
     return [{ guard: "catalog-mismatch", file: entry.file, field: "size", catalog: String(entry.size), actual: String(size) }, ...missing];
-  const content = entry.shape.kind === "table" && entry.shape.format === "geojson" ? geojsonRefusals(candidate, entry) : csvRefusals(candidate, entry);
+  const content =
+    entry.shape.kind === "table" && entry.shape.format === "geojson" ? geojsonRefusals(candidate, entry, entry.shape.columns) : csvRefusals(candidate, entry);
   return [...(await content), ...missing];
 }
 
