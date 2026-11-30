@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   type Polygon,
+  type Position,
   type Ring,
   clipRing,
   containsPoint,
@@ -10,7 +11,7 @@ import {
   polygonsFromShapefileRings,
   ringArea,
   roundRing,
-  simplifyRing,
+  simplifyLine,
 } from "./geometry.ts";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
@@ -88,7 +89,7 @@ test("clipRing cuts rings to the box and drops those outside it", () => {
   assert.ok(Math.abs(Math.abs(ringArea(corner)) - 0.04) < 1e-12);
 });
 
-test("simplifyRing keeps vertices farther than the tolerance in meters and drops the others", () => {
+test("a line keeps the vertices farther than the tolerance in meters from it and drops the others", () => {
   const north = (meters: number) => meters / 111_320;
   const east = (meters: number) => meters / (111_320 * Math.cos((45 * Math.PI) / 180));
   const ring: Ring = [
@@ -100,7 +101,7 @@ test("simplifyRing keeps vertices farther than the tolerance in meters and drops
     [0, 45.01],
     [0, 45],
   ];
-  assert.deepEqual(simplifyRing(ring, 5), [
+  assert.deepEqual(simplifyLine(ring, 5), [
     [0, 45],
     [0.005, 45 - north(6)],
     [0.01, 45],
@@ -108,6 +109,34 @@ test("simplifyRing keeps vertices farther than the tolerance in meters and drops
     [0, 45.01],
     [0, 45],
   ]);
+});
+
+test("a line of three positions loses its middle one within the tolerance and keeps its ends, and an empty line stays empty", () => {
+  assert.deepEqual(simplifyLine([], 1), []);
+  const line: Position[] = [
+    [0, 0],
+    [0.001, 0.00001],
+    [0.002, 0],
+  ];
+  assert.deepEqual(simplifyLine(line, 2), [
+    [0, 0],
+    [0.002, 0],
+  ]);
+  assert.deepEqual(simplifyLine(line, 1), line);
+});
+
+test("a line's tolerance is measured on the ground, where a degree of longitude shrinks with latitude", () => {
+  const meterEast = 1 / (111_320 * Math.cos((60 * Math.PI) / 180));
+  const line: Position[] = [
+    [0, 60],
+    [meterEast, 60.001],
+    [0, 60.002],
+  ];
+  assert.deepEqual(simplifyLine(line, 1.2), [
+    [0, 60],
+    [0, 60.002],
+  ]);
+  assert.deepEqual(simplifyLine(line, 0.8), line);
 });
 
 test("roundRing drops repeated positions and rings that collapse", () => {

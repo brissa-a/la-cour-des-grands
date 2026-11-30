@@ -102,6 +102,16 @@ test("contours lose the bends within their tolerance and keep the larger ones, a
   assert.deepEqual(polygons[0]?.outer[2], [0.1828, 0.0898]);
 });
 
+test("neighbouring constituencies keep one border, drawn twice a fraction of a meter apart, at the finer one's tolerance", () => {
+  const meter = 1 / (KILOMETERS_PER_DEGREE * 1000);
+  const city = ring([0, 0], [0.05, 0], [0.052, 0.05], [0.05, 0.1], [0, 0.1]);
+  const country = ring([0.05 + 0.4 * meter, 0], [0.5, 0], [0.5, 0.1], [0.05 + 0.4 * meter, 0.1], [0.052, 0.05]);
+  const [small, large] = places(["75-1", [polygon(city)]], ["77-1", [polygon(country)]]);
+  const border = (place: typeof small) => new Set(place?.polygons[0]?.outer.filter(([lon]) => lon > 0.04 && lon < 0.06).map((p) => p.join(" ")));
+  assert.deepEqual(border(small), new Set(["0.05 0", "0.052 0.05", "0.05 0.1"]));
+  assert.deepEqual(border(large), border(small));
+});
+
 test("a constituency too small to outlive rounding to 4 decimals stops the build", () => {
   assert.throws(() => only([polygon(ring([0, 0], [0.00002, 0], [0.00002, 0.00002], [0, 0.00002]))]), /33-1 has no contour left/);
 });

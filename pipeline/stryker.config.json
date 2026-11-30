@@ -21,6 +21,7 @@
   "mutate": [
     "src/core/delimited.ts",
     "src/core/geometry.ts",
+    "src/core/borders.ts",
     "src/core/interiorPoint.ts",
     "src/jobs/constituencyPlaces.ts",
     "src/jobs/address/codes.ts",

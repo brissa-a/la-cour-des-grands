@@ -10,7 +10,7 @@ import {
   polygonsFromShapefileRings,
   ringArea,
   roundRing,
-  simplifyRing,
+  simplifyLine,
 } from "../../core/geometry.ts";
 import { job } from "../../core/job.ts";
 import { readPolygonShapes } from "../../core/shapefile.ts";
@@ -58,7 +58,7 @@ const isCollapsed = (ring: Ring | null) => ring === null || Math.abs(ringArea(ri
 function prepareRing(ring: Ring, box: BBox): Ring | null {
   const clipped = clipRing(ring, box);
   if (clipped === null) return null;
-  const simplified = roundRing(simplifyRing(clipped, SIMPLIFY_METERS), DECIMALS);
+  const simplified = roundRing(simplifyLine(clipped, SIMPLIFY_METERS), DECIMALS);
   if (!isCollapsed(simplified)) return simplified;
   const unsimplified = roundRing(clipped, DECIMALS);
   return isCollapsed(unsimplified) ? null : unsimplified;

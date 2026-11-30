@@ -20,7 +20,6 @@ function pushApart(a: Moving, b: Moving, separation: number): boolean {
   return distance < separation * SETTLED
 }
 
-// Pushes apart, round after round, the points closer than the separation, each pair by halves along the line joining them, until none is within 99 % of it.
 export function spreadPoints(homes: readonly Point[], separation: number, rounds = MAX_ROUNDS): Spread {
   const moving = homes.map(({ x, y }): Moving => ({ x, y }))
   const cellOf = (p: Moving) => [Math.floor(p.x / separation), Math.floor(p.y / separation)] as const

@@ -13,7 +13,6 @@ const cellAt = (polygons: readonly Polygon[], center: Position, half: number): C
 // No point of a cell is farther from the edges than its center plus its half diagonal, a degree of longitude being at most one of latitude.
 const farthestWithin = (cell: Cell) => cell.meters + cell.half * Math.SQRT2 * METERS_PER_DEGREE;
 
-// Polylabel: the point of the polygons farthest from their edges, to the precision.
 export function interiorPoint(polygons: readonly Polygon[], precisionMeters: number): Position {
   const lons = polygons.flatMap((p) => p.outer.map(([lon]) => lon));
   const lats = polygons.flatMap((p) => p.outer.map(([, lat]) => lat));
