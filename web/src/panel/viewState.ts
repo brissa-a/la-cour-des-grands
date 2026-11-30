@@ -1,6 +1,6 @@
 import type { LayoutChoice } from "../forms/registry.ts"
 import type { ColorChoice } from "../paint/registry.ts"
-import { readsVote, viewWithScrutin, VOTE_COLOR, withoutScrutin, type ParsedView, type Plain, type PlainView, type ReadsVote, type View } from "../view/view.ts"
+import { readsVote, VOTE_COLOR, withoutScrutin, type ParsedView, type Plain, type PlainView, type ReadsVote, type View, type VoteView } from "../view/view.ts"
 import type { VoteId } from "../votes/voteId.ts"
 import { choiceKey, type Channel, type Offer } from "./rows.ts"
 
@@ -12,7 +12,7 @@ type Fallback = { readonly fallback: Plain<ColorChoice> }
 
 export type NoVote = Fallback & { readonly kind: "none"; readonly view: PlainView; readonly pending: Intent | null }
 
-export type VoteChosen = Fallback & { readonly kind: "chosen"; readonly vote: VoteId; readonly view: View }
+export type VoteChosen = Fallback & { readonly kind: "chosen"; readonly view: VoteView }
 
 export type ViewState = NoVote | VoteChosen
 
@@ -27,11 +27,11 @@ type Waiting = (pending: Intent | null, intent: Intent) => Intent | null
 const VIEWED: Press = { kind: "view" }
 
 export function initialState({ view, fallback }: Pick<ParsedView, "view" | "fallback">): ViewState {
-  return view.scrutin === null ? { kind: "none", view, fallback, pending: null } : { kind: "chosen", vote: view.scrutin, view, fallback }
+  return view.scrutin === null ? { kind: "none", view, fallback, pending: null } : { kind: "chosen", view, fallback }
 }
 
 export function chosenVote(state: ViewState): VoteId | null {
-  return state.kind === "chosen" ? state.vote : null
+  return state.view.scrutin
 }
 
 export function pendingIntent(state: ViewState): Intent | null {
@@ -48,7 +48,7 @@ export function opted(state: ViewState, offer: Offer): Opted {
 }
 
 export function picked(state: ViewState, vote: VoteId): VoteChosen {
-  return shown({ kind: "chosen", vote, view: state.view, fallback: state.fallback }, pickedView(state.view, pendingIntent(state), vote))
+  return shown(state.fallback, pickedView(state.view, pendingIntent(state), vote))
 }
 
 export function cleared(state: ViewState): NoVote {
@@ -62,7 +62,7 @@ export function waitsFor(pending: Intent | null, glyph: { readonly choice: Color
 function chosenBy(state: ViewState, offer: Offer, waiting: Waiting): Pressed {
   switch (state.kind) {
     case "chosen":
-      return { state: shown(state, applied(offer, state.view, state.vote)), press: VIEWED }
+      return { state: shown(state.fallback, applied(offer, state.view)), press: VIEWED }
     case "none":
       return chosenWithoutVote(state, offer, waiting)
   }
@@ -96,25 +96,25 @@ function outlived(pending: Intent | null, chosenChannel: Channel): Intent | null
   return pending?.channel === chosenChannel ? null : pending
 }
 
-function shown(state: VoteChosen, view: View): VoteChosen {
-  return { ...state, view, fallback: readsVote(view.color) ? state.fallback : view.color }
+function shown(fallback: Plain<ColorChoice>, view: VoteView): VoteChosen {
+  return { kind: "chosen", view, fallback: readsVote(view.color) ? fallback : view.color }
 }
 
-function applied(offer: Offer, view: View, vote: VoteId): View {
+function applied(offer: Offer, view: VoteView): VoteView {
   switch (offer.channel) {
     case "color":
-      return viewWithScrutin(offer.choice, view.layout, vote)
+      return { ...view, color: offer.choice }
     case "layout":
-      return viewWithScrutin(view.color, offer.choice, vote)
+      return { ...view, layout: offer.choice }
   }
 }
 
-function pickedView(view: View, pending: Intent | null, vote: VoteId): View {
-  if (pending === null) return viewWithScrutin(VOTE_COLOR, view.layout, vote)
+function pickedView(view: View, pending: Intent | null, scrutin: VoteId): VoteView {
+  if (pending === null) return { scrutin, color: VOTE_COLOR, layout: view.layout }
   switch (pending.channel) {
     case "color":
-      return viewWithScrutin(pending.choice, view.layout, vote)
+      return { scrutin, color: pending.choice, layout: view.layout }
     case "layout":
-      return viewWithScrutin(view.color, pending.choice, vote)
+      return { scrutin, color: view.color, layout: pending.choice }
   }
 }

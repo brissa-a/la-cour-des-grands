@@ -11,12 +11,11 @@ export type ReadsVote<C extends Choice> = C extends { readonly of: VoteSource } 
 
 export type Plain<C extends Choice> = Exclude<C, ReadsVote<C>>
 
-export type View =
-  | { readonly scrutin: null; readonly color: Plain<ColorChoice>; readonly layout: Plain<LayoutChoice> }
-  | { readonly scrutin: VoteId; readonly color: ReadsVote<ColorChoice>; readonly layout: LayoutChoice }
-  | { readonly scrutin: VoteId; readonly color: Plain<ColorChoice>; readonly layout: ReadsVote<LayoutChoice> }
+export type PlainView = { readonly scrutin: null; readonly color: Plain<ColorChoice>; readonly layout: Plain<LayoutChoice> }
 
-export type PlainView = Extract<View, { readonly scrutin: null }>
+export type VoteView = { readonly scrutin: VoteId; readonly color: ColorChoice; readonly layout: LayoutChoice }
+
+export type View = PlainView | VoteView
 
 export type ParsedView = { readonly view: View; readonly fallback: Plain<ColorChoice>; readonly voteDropped: boolean }
 
@@ -32,10 +31,9 @@ export function readsVote<C extends Choice>(choice: C): choice is ReadsVote<C> {
   return mainOf(choice).kind === "vote"
 }
 
-export function viewWithScrutin(color: ColorChoice, layout: LayoutChoice, scrutin: VoteId): View {
-  if (readsVote(color)) return { scrutin, color, layout }
-  if (readsVote(layout)) return { scrutin, color, layout }
-  return { scrutin: null, color, layout }
+export function shownView(view: View): View {
+  const { color, layout } = view
+  return readsVote(color) || readsVote(layout) ? view : { scrutin: null, color, layout }
 }
 
 export function withoutScrutin(view: View, fallback: Plain<ColorChoice>): PlainView {
@@ -56,7 +54,8 @@ export function defaultColoring(features: readonly ColorableFeature[], key: Feat
 export function parseView(read: (name: string) => string | null, features: readonly ColorableFeature[], defaultColor: Plain<ColorChoice>): ParsedView {
   const feature = (key: string | null) => features.find(f => f.key === key)
   const colorFeature = feature(read("color"))
-  const fallback = (colorFeature && colorFor(colorFeature)) ?? defaultColor
+  const askedColor = colorFeature ? colorFor(colorFeature) : null
+  const fallback = askedColor ?? defaultColor
   const asked = read("vote") ?? ""
   const scrutin = voteId(asked)
   const chart = read("chart")
@@ -71,16 +70,17 @@ export function parseView(read: (name: string) => string | null, features: reado
   const view: View =
     scrutin === null
       ? { scrutin, color: fallback, layout: readsVote(layout) ? HEMICYCLE : layout }
-      : viewWithScrutin(read("color") === VOTE.kind || !readsVote(layout) ? VOTE_COLOR : fallback, layout, scrutin)
+      : { scrutin, color: read("color") === VOTE.kind || (askedColor === null && !readsVote(layout)) ? VOTE_COLOR : fallback, layout }
   return { view, fallback, voteDropped: asked !== "" && scrutin === null }
 }
 
 export function viewParams(view: View, defaultColor: FeatureKey): readonly Param[] {
   const { color, layout } = view
   const picks: Readonly<Partial<Record<string, Source>>> = layout.picks
+  const colorImplied = view.scrutin === null || readsVote(layout)
   return [
     ["vote", view.scrutin],
-    ["color", sourceKey(color.of) === defaultColor && isDefaultColoring(color) ? null : sourceKey(color.of)],
+    ["color", colorImplied && sourceKey(color.of) === defaultColor && isDefaultColoring(color) ? null : sourceKey(color.of)],
     ["chart", layout.picks.main.kind === SEAT.kind ? null : sourceKey(layout.picks.main)],
     ...EXTRA_SLOTS.map((slot): Param => {
       const picked = picks[slot]

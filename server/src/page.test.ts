@@ -80,6 +80,19 @@ test("a scrutin the data does not hold keeps its URL but gets the generic image,
   assert.equal(known.prerender?.view.query, "vote=VTANR5L17V1&color=vote")
 })
 
+test("a vote kept but not shown keeps its URL, and its tags and image are those of the view without it, even for a scrutin the data does not hold", () => {
+  assert.deepEqual(answer("color=deputies/init.csv:group&vote=VTANR5L17V1"), { kind: "redirect", location: "/?vote=VTANR5L17V1&color=deputies%2Finit.csv%3Agroup" })
+  const without = page("color=deputies%2Finit.csv%3Aage&deputy=PA720892")
+  for (const scrutin of ["VTANR5L17V1", "VTANR5L17V999999"]) {
+    const query = `vote=${scrutin}&color=deputies%2Finit.csv%3Aage&deputy=PA720892`
+    const answered = answer(query)
+    assert.ok(answered.kind === "page", scrutin)
+    assert.equal(tag(answered.html, "og:url"), `https://lcdg.kxv.fr/?${query.replaceAll("&", "&amp;")}`)
+    for (const key of ["og:title", "og:description", "og:image", "og:image:alt"]) assert.equal(tag(answered.html, key), tag(without, key), `${scrutin} ${key}`)
+    assert.equal(answered.prerender?.view.query, query)
+  }
+})
+
 test("before the first data version is known, any link gets the page with its static tags and no redirect", () => {
   assert.deepEqual(answer("utm_source=x&vote=VTANR5L17V1", { kind: "starting" }), { kind: "page", html: TEMPLATE.plain, prerender: null })
 })

@@ -36,3 +36,10 @@ test("a canonical query is its own canonical form", () => {
     assert.equal(canonical(`?${once}`), once, search)
   }
 })
+
+test("a vote kept but not shown stays in the canonical query, with its colour written even when it is the default", () => {
+  assert.equal(canonical("?color=deputies/init.csv:group&deputy=PA720892&vote=VTANR5L17V1"), "vote=VTANR5L17V1&color=deputies%2Finit.csv%3Agroup&deputy=PA720892")
+  assert.equal(canonical("?chart=deputies/init.csv:group&color=deputies/init.csv:age&vote=VTANR5L17V999999"), "vote=VTANR5L17V999999&color=deputies%2Finit.csv%3Aage&chart=deputies%2Finit.csv%3Agroup")
+  const once = canonical("?vote=VTANR5L17V1&color=deputies/init.csv:group")
+  assert.equal(canonical(`?${once}`), once)
+})

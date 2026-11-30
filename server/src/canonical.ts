@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { parseShared, sharedQuery, type Known, type Shared } from "../../web/src/share/query.ts"
 import type { TextData } from "../../web/src/share/texts.ts"
 import { dataVersion, type DataVersion } from "../../web/src/data/version.ts"
+import { shownView } from "../../web/src/view/view.ts"
 
 export type CanonicalQuery = string & { readonly __brand: "CanonicalQuery" }
 
@@ -27,8 +28,8 @@ export function canonicalView(params: URLSearchParams, known: Known): CanonicalV
     shared,
     // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: sharedQuery writes a parsed view back in its one canonical form
     query: sharedQuery(shared) as CanonicalQuery,
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the same canonical form without the photos, which the image never shows
-    image: sharedQuery({ ...shared, photos: false }) as ImageQuery,
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the same canonical form without the photos or a vote the view keeps but does not show, which the image never shows
+    image: sharedQuery({ ...shared, view: shownView(shared.view), photos: false }) as ImageQuery,
   }
 }
 
@@ -58,5 +59,6 @@ export function parseImagePath(pathname: string): ImageAddress | null {
 }
 
 export function drawable({ view }: Shared, { votes }: TextData): boolean {
-  return view.scrutin === null || votes.byId.has(view.scrutin)
+  const { scrutin } = shownView(view)
+  return scrutin === null || votes.byId.has(scrutin)
 }

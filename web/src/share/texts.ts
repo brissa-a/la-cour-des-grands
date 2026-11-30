@@ -3,7 +3,7 @@ import type { DeputyId } from "../data/deputyId.ts"
 import type { IsoDate } from "../data/isoDate.ts"
 import { sentenceText, summary } from "../panel/summary.ts"
 import { longDate } from "../profile/format.ts"
-import type { View } from "../view/view.ts"
+import { shownView, type View } from "../view/view.ts"
 import { voteTitle, type Vote, type VoteIndex } from "../votes/votes.ts"
 import type { Drawing } from "./drawn.ts"
 import type { Shared } from "./query.ts"
@@ -21,7 +21,8 @@ export function viewPhrase(view: View, vote: Vote | null): string {
 }
 
 export function metaTexts({ view, deputy }: Shared, { votes, people, generated, drawing }: TextData): MetaTexts {
-  const vote = view.scrutin === null ? null : (votes.byId.get(view.scrutin) ?? null)
+  const { scrutin } = shownView(view)
+  const vote = scrutin === null ? null : (votes.byId.get(scrutin) ?? null)
   const person = deputy === null ? null : (people.get(deputy) ?? null)
   const name = person && `${person.first_name} ${person.last_name}`
   const ring = deputy !== null && name !== null && drawing.kind === "known" && drawing.drawn(deputy, vote) ? `Un cercle désigne ${name}` : null

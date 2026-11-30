@@ -73,3 +73,9 @@ test("a link's image alt leaves the ring out when the version's seats or mandate
 
 // @ts-expect-error a version whose seats or mandates do not read has no answer to whether the view draws a deputy
 export type Unchecked = TextData["drawing"]["drawn"]
+
+test("a vote kept but not shown leaves a link's texts as they are without it, the ring included", () => {
+  for (const deputy of ["PA720892", "PA1327"])
+    assert.deepEqual(textsOf(`?vote=VTANR5L17V1&color=deputies/init.csv:group&deputy=${deputy}`), textsOf(`?deputy=${deputy}`), deputy)
+  assert.deepEqual(textsOf("?vote=VTANR5L17V1&color=deputies/init.csv:age&chart=deputies/init.csv:group"), textsOf("?color=deputies/init.csv:age&chart=deputies/init.csv:group"))
+})

@@ -5,7 +5,7 @@ import { SEAT, VOTE } from "../sources/shapes.ts"
 import { voteId } from "../votes/voteId.ts"
 import { choiceKey, panelRows, pressed } from "../panel/rows.ts"
 import { withParams } from "../url.ts"
-import { defaultColoring, HEMICYCLE, mainOf, parseView, viewParams, viewWithScrutin, VOTE_COLOR, withoutScrutin, type View } from "./view.ts"
+import { defaultColoring, HEMICYCLE, mainOf, parseView, shownView, viewParams, VOTE_COLOR, withoutScrutin, type View } from "./view.ts"
 
 const GROUP: CategoryFeature = { kind: "category", key: "deputies/init.csv:group", file: "deputies/init.csv", column: "group", title: "Groupe politique", values: "g" }
 const CIVILITY: CategoryFeature = { kind: "category", key: "deputies/init.csv:civility", file: "deputies/init.csv", column: "civility", title: "Civilité", values: "c" }
@@ -16,10 +16,10 @@ const SCRUTIN = voteId("VTANR5L17V8427")
 assert.ok(SCRUTIN)
 
 export const impossible: readonly View[] = [
-  // @ts-expect-error a vote shown without a scrutin
+  // @ts-expect-error a vote in colour without a scrutin
   { scrutin: null, color: VOTE_COLOR, layout: HEMICYCLE },
-  // @ts-expect-error a scrutin that no channel shows
-  { scrutin: SCRUTIN, color: { paint: "palette", of: GROUP }, layout: HEMICYCLE },
+  // @ts-expect-error a vote in columns without a scrutin
+  { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "columns", picks: { main: VOTE } } },
   // @ts-expect-error a gradient on a category
   { scrutin: null, color: { paint: "gradient", of: GROUP }, layout: HEMICYCLE },
   // @ts-expect-error a palette on a number
@@ -68,14 +68,26 @@ test("a feature drawn in half-rings keeps its link, and the regions, refused the
   assert.equal(written(parse("?chart=deputies/init.csv:region&layout=halfRings").view), "chart=deputies%2Finit.csv%3Aregion")
 })
 
-test("a scrutin in a link colours by the vote unless only the layout shows it, and an explicit vote colour wins", () => {
+test("a scrutin in a link colours by the vote unless the link names a colour of its own, and an explicit vote colour wins", () => {
   const vote = (search: string) => parse(`?vote=VTANR5L17V8427&${search}`).view
   assert.deepEqual(vote(""), { scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE })
+  assert.deepEqual(vote("chart=vote"), { scrutin: SCRUTIN, color: { paint: "palette", of: GROUP }, layout: { form: "columns", picks: { main: VOTE } } })
   assert.deepEqual(vote("chart=vote&color=deputies/init.csv:age"), { scrutin: SCRUTIN, color: { paint: "gradient", of: AGE }, layout: { form: "columns", picks: { main: VOTE } } })
   assert.deepEqual(vote("chart=vote&color=vote"), { scrutin: SCRUTIN, color: VOTE_COLOR, layout: { form: "columns", picks: { main: VOTE } } })
   assert.deepEqual(vote("chart=deputies/init.csv:age"), { scrutin: SCRUTIN, color: VOTE_COLOR, layout: { form: "columns", picks: { main: AGE } } })
+  assert.deepEqual(vote("color=bogus"), vote(""))
   assert.deepEqual(parse("?vote=VTANR5L17V8427&color=deputies/init.csv:age").fallback, { paint: "gradient", of: AGE })
   assert.deepEqual(parse("?vote=nope").view, parse("").view)
+})
+
+test("a scrutin in a link that names a colour of its own and no vote layout is kept out of the drawing, and written back with that colour even when it is the default", () => {
+  const kept = parse("?vote=VTANR5L17V8427&color=deputies/init.csv:group").view
+  assert.deepEqual(kept, { scrutin: SCRUTIN, color: { paint: "palette", of: GROUP }, layout: HEMICYCLE })
+  assert.equal(written(kept), "vote=VTANR5L17V8427&color=deputies%2Finit.csv%3Agroup")
+  const columns = { scrutin: SCRUTIN, color: { paint: "gradient", of: AGE }, layout: { form: "columns", picks: { main: CIVILITY } } } as const
+  assert.equal(written(columns), "vote=VTANR5L17V8427&color=deputies%2Finit.csv%3Aage&chart=deputies%2Finit.csv%3Acivility")
+  assert.deepEqual(parse(`?${written(columns)}`).view, columns)
+  assert.equal(written({ scrutin: SCRUTIN, color: { paint: "palette", of: GROUP }, layout: { form: "halfRings", picks: { main: VOTE } } }), "vote=VTANR5L17V8427&chart=vote&layout=halfRings")
 })
 
 test("a vote in a link that is not a scrutin id is dropped from the view and reported, unlike an empty or absent one", () => {
@@ -97,8 +109,8 @@ const LAYOUT_OFFERS = OFFERS.flatMap(row => row.layout)
 test("every view the panel's glyphs give survives a round trip through the link", () => {
   for (const color of COLOR_OFFERS)
     for (const layout of LAYOUT_OFFERS) {
-      const view = viewWithScrutin(color.choice, layout.choice, SCRUTIN)
-      assert.deepEqual(parse(`?${written(view)}`).view, view, `${choiceKey(color.choice)} × ${choiceKey(layout.choice)}`)
+      for (const view of [{ scrutin: SCRUTIN, color: color.choice, layout: layout.choice }, withoutScrutin({ scrutin: SCRUTIN, color: color.choice, layout: layout.choice }, BY_GROUP)])
+        assert.deepEqual(parse(`?${written(view)}`).view, view, `${String(view.scrutin)} ${choiceKey(color.choice)} × ${choiceKey(layout.choice)}`)
     }
 })
 
@@ -109,8 +121,16 @@ test("a vote drawn in half-rings keeps its link: the form is read back from it a
   assert.equal(written(view), link)
 })
 
-test("a view drops a scrutin that no channel shows", () => {
-  assert.deepEqual(viewWithScrutin({ paint: "palette", of: GROUP }, HEMICYCLE, SCRUTIN), { scrutin: null, color: { paint: "palette", of: GROUP }, layout: HEMICYCLE })
+test("the view drawn leaves out a scrutin that no channel shows, and keeps one that the colour or the layout shows", () => {
+  const age = { paint: "gradient", of: AGE } as const
+  const columns = { form: "columns", picks: { main: CIVILITY } } as const
+  assert.deepEqual(shownView({ scrutin: SCRUTIN, color: age, layout: columns }), { scrutin: null, color: age, layout: columns })
+  for (const view of [
+    { scrutin: SCRUTIN, color: VOTE_COLOR, layout: columns },
+    { scrutin: SCRUTIN, color: age, layout: { form: "halfRings", picks: { main: VOTE } } },
+    { scrutin: null, color: age, layout: columns },
+  ] as const)
+    assert.deepEqual(shownView(view), view)
 })
 
 test("leaving the scrutin out keeps the channels that do not read it and puts back the fallback colour and the hemicycle", () => {
@@ -125,7 +145,7 @@ test("each glyph of the panel stands for its own choice, and the view it gives p
   assert.equal(new Set(keys).size, keys.length)
   for (const color of COLOR_OFFERS)
     for (const layout of LAYOUT_OFFERS) {
-      const view = viewWithScrutin(color.choice, layout.choice, SCRUTIN)
+      const view: View = { scrutin: SCRUTIN, color: color.choice, layout: layout.choice }
       assert.deepEqual(COLOR_OFFERS.filter(offer => pressed(view, offer)), [color])
       assert.deepEqual(LAYOUT_OFFERS.filter(offer => pressed(view, offer)), [layout])
     }

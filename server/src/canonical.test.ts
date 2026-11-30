@@ -68,6 +68,20 @@ test("a view can be drawn unless it names a scrutin the data does not hold, whic
   assert.equal(drawable(unknown.shared, DATA), false)
 })
 
+test("a vote kept but not shown stays in the page's query, and the image, which does not show it, shares the view's image without it", () => {
+  const kept = view("?vote=VTANR5L17V1&color=deputies/init.csv:age&deputy=PA720892")
+  assert.equal(kept.query, "vote=VTANR5L17V1&color=deputies%2Finit.csv%3Aage&deputy=PA720892")
+  assert.equal(kept.image, view("?color=deputies/init.csv:age&deputy=PA720892").image)
+  assert.equal(view("?vote=VTANR5L17V1&chart=vote&color=deputies/init.csv:age").image, "vote=VTANR5L17V1&color=deputies%2Finit.csv%3Aage&chart=vote")
+})
+
+test("a view can be drawn when the scrutin the data does not hold is only kept, not shown", () => {
+  const kept = view("?vote=VTANR5L17V999999&color=deputies/init.csv:group")
+  assert.equal(kept.query, "vote=VTANR5L17V999999&color=deputies%2Finit.csv%3Agroup")
+  assert.equal(drawable(kept.shared, DATA), true)
+  assert.equal(drawable(view("?vote=VTANR5L17V999999&color=deputies/init.csv:group&chart=vote").shared, DATA), false)
+})
+
 export const unproven: readonly unknown[] = [
   // @ts-expect-error a version read from a URL or a disk is a DataVersion only once dataVersion has checked it
   imageKey("../x", view("").image),

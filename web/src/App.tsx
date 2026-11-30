@@ -65,7 +65,7 @@ import type { FeatureCache } from "./sources/values.ts"
 import { DEFAULT_COLOR_FEATURE, PANEL_ORDER, partNoun } from "./sources/views.ts"
 import type { Param } from "./param.ts"
 import { pushParam, readParam, writeParam, writeParams } from "./url.ts"
-import { HEMICYCLE, readsVote, viewParams, type ParsedView, type View } from "./view/view.ts"
+import { HEMICYCLE, readsVote, shownView, viewParams, type ParsedView, type View } from "./view/view.ts"
 import type { VotePosition } from "./votes/positions.ts"
 import { sittingOn } from "./votes/sitting.ts"
 import { voteFinder } from "./votes/voteSearch.ts"
@@ -95,7 +95,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const remembered = chosenVote(panel)
   const pending = pendingIntent(panel)
   const voteView = useVoteView(votes, remembered)
-  const voteInView = view.scrutin !== null
+  const voteInView = shownView(view).scrutin !== null
   const { read: readVote, settled } = shownVote(voteView)
   const pastSitting = useMemo(() => readVote && sittingOn(assembly, readVote.reading.roster), [assembly, readVote])
   const sitting: Sitting = voteInView && pastSitting ? pastSitting : assembly.sitting
