@@ -48,6 +48,12 @@ test("distanceMeters is 0 inside and metric outside", () => {
   assert.ok(Math.abs(meters - 78.7) < 0.5, `${meters}`);
 });
 
+test("a vertex repeated in a ring leaves the distance to the edges finite", () => {
+  const repeated: Ring = [[0, 44], [1, 44], [1, 44], [1, 46], [0, 46], [0, 44]];
+  const meters = distanceMeters([{ outer: repeated, holes: [] }], [1.001, 45]);
+  assert.ok(Math.abs(meters - 78.7) < 0.5, `${meters}`);
+});
+
 test("shapefile rings: clockwise outers, holes go to the smallest outer containing them", () => {
   const big = square(0, 0, 10, 10).toReversed();
   const island = square(3, 3, 7, 7).toReversed();

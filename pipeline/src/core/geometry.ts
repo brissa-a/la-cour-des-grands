@@ -39,9 +39,7 @@ export function ringContains(ring: Ring, [x, y]: Position): boolean {
 export const containsPoint = (polygons: readonly Polygon[], p: Position): boolean =>
   polygons.some((polygon) => ringContains(polygon.outer, p) && !polygon.holes.some((hole) => ringContains(hole, p)));
 
-export function distanceMeters(polygons: readonly Polygon[], p: Position): number {
-  if (containsPoint(polygons, p)) return 0;
-  const [px, py] = p;
+export function edgeDistanceMeters(polygons: readonly Polygon[], [px, py]: Position): number {
   const xScale = Math.cos(py * RADIANS_PER_DEGREE) * METERS_PER_DEGREE;
   let best = Infinity;
   for (const polygon of polygons) {
@@ -63,6 +61,9 @@ export function distanceMeters(polygons: readonly Polygon[], p: Position): numbe
   }
   return best;
 }
+
+export const distanceMeters = (polygons: readonly Polygon[], p: Position): number =>
+  containsPoint(polygons, p) ? 0 : edgeDistanceMeters(polygons, p);
 
 type Outer = { readonly outer: Ring; readonly area: number; readonly holes: Ring[] };
 
