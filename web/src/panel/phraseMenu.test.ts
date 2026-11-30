@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
+import { SEAT } from "../sources/shapes.ts"
 import { test } from "node:test"
 import { FEATURES, readerOf } from "./fixtures.test.ts"
 import type { PhraseOption } from "./phrase.ts"
 import { menuKey, openingFocus } from "./phraseMenu.ts"
 import { panelRows } from "./rows.ts"
 
-const OFFER = panelRows({ features: FEATURES, order: [], reading: readerOf([]), chosen: null, votes: null, screen: "desktop" })[0]?.color[0] ?? assert.fail("no colour offer")
+const OFFER = panelRows({ features: FEATURES, order: [], reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT] })[0]?.color[0] ?? assert.fail("no colour offer")
 
 const on = (label: string, checked = false): PhraseOption => ({ kind: "offer", label, why: null, checked, offer: OFFER })
 const off = (label: string): PhraseOption => ({ kind: "off", label, why: "impossible en demi-cercle" })

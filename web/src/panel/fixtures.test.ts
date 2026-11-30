@@ -6,7 +6,7 @@ import { parseViewBox } from "../data/viewBox.ts"
 import type { LayoutChoice } from "../forms/registry.ts"
 import { readingOf } from "../sources/read.ts"
 import { seatsOf } from "../sources/seats.ts"
-import { SEAT, VOTE, type Reading, type Source } from "../sources/shapes.ts"
+import { SEAT, VOTE, type Places, type Reading, type Source } from "../sources/shapes.ts"
 import type { FeatureValues } from "../sources/values.ts"
 import type { VotePosition } from "../votes/positions.ts"
 import type { ReadVote } from "../votes/sources.ts"
@@ -68,7 +68,7 @@ export function readVoteOf(positions: readonly VotePosition[]): ReadVote {
   }
 }
 
-export function readerOf(values: readonly FeatureValues[], vote: ReadVote | null = null): (source: Source) => Reading | null {
+export function readerOf(values: readonly FeatureValues[], vote: ReadVote | null = null, places: Places | null = null): (source: Source) => Reading | null {
   const loaded = new Map(values.map(v => [v.feature.key, v]))
-  return source => readingOf(source, { drawn: DRAWN, values: loaded, vote, seats: SEATS })
+  return source => readingOf(source, { drawn: DRAWN, values: loaded, vote, seats: SEATS, places })
 }

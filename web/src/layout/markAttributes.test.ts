@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { deputyId } from "../data/deputyId.ts"
 import { parseViewBox } from "../data/viewBox.ts"
+import { constituencyCode } from "../address/codes.ts"
 import { placeHemicycle } from "../forms/hemicycle.ts"
+import { placeMap } from "../forms/map.ts"
 import { textEm } from "../forms/text.ts"
 import type { Point } from "../sources/shapes.ts"
 import { seatsOf } from "../sources/seats.ts"
-import { captionIn, labelAttributes, nameAttributes, roomAttributes, RULE_CLASS, type RoomMark } from "./markAttributes.ts"
+import { captionIn, fittedAttributes, labelAttributes, nameAttributes, roomAttributes, RULE_CLASS, type MapMark, type RoomMark } from "./markAttributes.ts"
 
 const AT = { x: 0.4, y: -0.2 }
 
@@ -59,7 +61,7 @@ test("the room's outline and empty seats, drawn through its fit, land on the dot
   const room = scene.marks.find((mark): mark is RoomMark => mark.kind === "room") ?? assert.fail("room")
   const scale = 100
   const drawn = roomAttributes(room, scale)
-  const onScreen = (point: Point) => transformed(drawn.room, transformed(drawn.fit, point))
+  const onScreen = (point: Point) => transformed(drawn.outer, transformed(drawn.fit, point))
   const { cx, cy, r } = drawn.seat(seat)
   const center = onScreen({ x: cx, y: cy })
   const outline = onScreen(transformed(drawn.background, seat))
@@ -75,4 +77,17 @@ test("a caption sits at the centre of its hub in the hub's size, shrunk only as 
   assert.deepEqual(captionIn(hub(1, 0.5), "Adopté"), { at: { x: 1.5, y: 2.25 }, size: 0.1 })
   assert.equal(captionIn(hub(0.25, 0.5), "Adopté").size, 0.25 / textEm("Adopté"))
   assert.equal(captionIn(hub(1, 0.0625), "Adopté").size, 0.0625 / 1.2)
+})
+
+test("the map's drawing, through its fit, puts each constituency's place under the dot of the deputy holding it", () => {
+  const code = constituencyCode("01-1") ?? assert.fail("code")
+  const atlas = { map: new Map([[code, { point: [5.1, 46.1] as const, shape: [{ outer: [[5, 46], [5.2, 46], [5.2, 46.2], [5, 46]] as const, holes: [] }] }]]), labels: new Map([[code, { department: "Ain", department_number: "01", constituency_number: "1" }]]) }
+  const frame = { area: { left: -1.2, top: -0.9, right: 1.2, bottom: 0.4 }, bleed: 0, px: 0.002, screen: "desktop" } as const
+  const scene = placeMap({ main: { codeOf: new Map([[deputyId("a"), code]]), held: new Set([code]), atlas } }, { frame })
+  const map = scene.marks.find((mark): mark is MapMark => mark.kind === "map") ?? assert.fail("map")
+  const drawn = fittedAttributes(map.fit, 100)
+  const place = map.layout.pointOf.get(code) ?? assert.fail("place")
+  const onScreen = transformed(drawn.outer, transformed(drawn.fit, transformed(drawn.background, place)))
+  const dot = scene.dots.get(deputyId("a")) ?? assert.fail("dot")
+  assert.ok(Math.abs(onScreen.x - dot.x) < 1e-9 && Math.abs(onScreen.y - dot.y) < 1e-9, JSON.stringify({ onScreen, dot }))
 })

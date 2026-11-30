@@ -12,13 +12,14 @@ import { fullSiteUrl, legendShown, stageClearance, stageInput, type Chrome } fro
 import { EmbedButton } from "./embed/EmbedButton.tsx"
 import { embedCode, embedTitle } from "./embed/snippet.ts"
 import type { Order, Screen } from "./forms/form.ts"
+import { mapRatio } from "./forms/map.ts"
 import { arrange, FORMS, picksOf } from "./forms/registry.ts"
 import { FigureControls } from "./layout/FigureControls.tsx"
 import type { ZoomControl, ZoomInput } from "./layout/PanZoomSvg.tsx"
 import { Stage, type Locate } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
 import { SideLegend } from "./layout/SideLegend.tsx"
-import { drawnEmptySeats, highlightOf, sideLegendOf } from "./layout/sideLegend.ts"
+import { drawnVacancies, highlightOf, sideLegendOf } from "./layout/sideLegend.ts"
 import { focusReveal, stepReveal } from "./layout/reveal.ts"
 import { useBlockFit } from "./layout/useBlockFit.ts"
 import { VoteHeader } from "./layout/VoteHeader.tsx"
@@ -62,8 +63,10 @@ import { Search } from "./search/Search.tsx"
 import { Footer } from "./Footer.tsx"
 import { voteParts } from "./sources/parts.ts"
 import { readingOf } from "./sources/read.ts"
+import { placesOf } from "./sources/places.ts"
 import { seatsOf } from "./sources/seats.ts"
-import { sourceKey, type Source } from "./sources/shapes.ts"
+import { sourceKey, type Places, type Positional, type Source } from "./sources/shapes.ts"
+import { useAtlas } from "./sources/useAtlas.ts"
 import { featuresOf, useFeatureValues } from "./sources/useFeatureValues.ts"
 import type { FeatureCache } from "./sources/values.ts"
 import { DEFAULT_COLOR_FEATURE, PANEL_ORDER, partNoun } from "./sources/views.ts"
@@ -86,9 +89,17 @@ const PHONE = "(max-width: 759px)"
 const TOUCH_ONLY = "(hover: none)"
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 
-type Props = { assembly: Assembly; features: readonly ColorableFeature[]; cache: FeatureCache; initial: ParsedView; chrome: Chrome; read: ReadText }
+type Props = {
+  assembly: Assembly
+  features: readonly ColorableFeature[]
+  positions: readonly Positional[]
+  cache: FeatureCache
+  initial: ParsedView
+  chrome: Chrome
+  read: ReadText
+}
 
-export function App({ assembly, features, cache, initial, chrome, read }: Props) {
+export function App({ assembly, features, positions, cache, initial, chrome, read }: Props) {
   const votes = useMemo(() => createVoteSource(assembly.catalog, assembly.people, read), [assembly, read])
   const finder = useMemo(() => voteFinder(votes.index), [votes])
   const voteCount = rowCount(assembly.catalog, VOTES_FILE)
@@ -105,18 +116,22 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const sitting: Sitting = pastSitting ?? assembly.sitting
   const drawn = useMemo(() => sitting.deputies.map(deputy => deputy.id), [sitting])
   const seats = useMemo(() => seatsOf(sitting, assembly.background), [sitting, assembly])
+  const atlasLoad = useAtlas(read, assembly.constituencyLabels, view.layout.form === "map")
+  const atlas = atlasLoad.kind === "ready" ? atlasLoad.atlas : null
+  const holders = useMemo(() => vote?.reading.roster ?? new Map(Array.from(assembly.byConstituency, ([code, deputy]) => [code, deputy.id])), [vote, assembly])
+  const places = useMemo<Places | null>(() => atlas && placesOf(holders, drawn, atlas), [atlas, holders, drawn])
 
   const colorValues = useFeatureValues(cache, featuresOf([view.color.of]))
   const fallbackValues = useFeatureValues(cache, featuresOf([fallbackColor.of]))
   const layoutValues = useFeatureValues(cache, featuresOf(picksOf(view.layout)))
   const panelValues = useFeatureValues(cache, chrome.kind === "full" ? features : NO_FEATURES)
   const chosenColored = useMemo(
-    () => colorWith(view.color, source => readingOf(source, { drawn, values: colorValues, vote, seats })),
-    [view.color, drawn, colorValues, vote, seats],
+    () => colorWith(view.color, source => readingOf(source, { drawn, values: colorValues, vote, seats, places })),
+    [view.color, drawn, colorValues, vote, seats, places],
   )
   const fallbackColored = useMemo(
-    () => colorWith(fallbackColor, source => readingOf(source, { drawn, values: fallbackValues, vote, seats })),
-    [fallbackColor, drawn, fallbackValues, vote, seats],
+    () => colorWith(fallbackColor, source => readingOf(source, { drawn, values: fallbackValues, vote, seats, places })),
+    [fallbackColor, drawn, fallbackValues, vote, seats, places],
   )
   const lastPlainColored = useRef<Colored | null>(null)
   const lastColored = useRef<Colored | null>(null)
@@ -165,7 +180,8 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const [zoomedIn, setZoomedIn] = useState(false)
   const boxed = chrome.kind === "full" && !narrow
   const { box } = assembly.background
-  const fit = useBlockFit(boxed, box.width / box.height, zoomedIn, { svg: svgRef, phrase: phraseRef, legend: legendRef, controls: controlsRef })
+  const figureRatio = view.layout.form === "map" && atlas ? mapRatio(atlas) : box.width / box.height
+  const fit = useBlockFit(boxed, figureRatio, zoomedIn, { svg: svgRef, phrase: phraseRef, legend: legendRef, controls: controlsRef })
   const block = fit?.block ?? null
   const figureArea = useMemo<FigureArea>(
     () => (boxed ? { kind: "boxed", box: block?.figure ?? null } : { kind: "free", clearance: stageClearance(chrome) }),
@@ -180,14 +196,14 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
 
   const order = useMemo(() => (settled && chosenColored ? rankThenName(chosenColored.paint, sitting) : null), [settled, chosenColored, sitting])
   const arrangement = useMemo(
-    () => order && arrange(view.layout, source => readingOf(source, { drawn, values: layoutValues, vote, seats }), order),
-    [view.layout, order, drawn, layoutValues, vote, seats],
+    () => order && arrange(view.layout, source => readingOf(source, { drawn, values: layoutValues, vote, seats, places }), order),
+    [view.layout, order, drawn, layoutValues, vote, seats, places],
   )
   const staged = useStaging(arrangement, frame, seats, drawn)
   useDrawing(
     {
       vote: voteMissing ? "missing" : voteView.status,
-      valuesFailed: featuresOf([view.color.of, ...picksOf(view.layout)]).some(cache.failed),
+      valuesFailed: featuresOf([view.color.of, ...picksOf(view.layout)]).some(cache.failed) || (view.layout.form === "map" && atlasLoad.kind === "failed"),
       color: { wanted: chosenColored, shown: colored },
       arrangement: { wanted: arrangement, shown: staged.arrangement },
       framing: framing.kind,
@@ -444,12 +460,12 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
 
   const chosen = useMemo(() => chosenOf(remembered, keptVote), [remembered, keptVote])
   const panelRead = useCallback(
-    (source: Source) => readingOf(source, { drawn, values: panelValues, vote, seats }),
-    [drawn, panelValues, vote, seats],
+    (source: Source) => readingOf(source, { drawn, values: panelValues, vote, seats, places }),
+    [drawn, panelValues, vote, seats, places],
   )
   const rows = useMemo(
-    () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount, screen }),
-    [features, panelRead, chosen, voteCount, screen],
+    () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount, screen, positions }),
+    [features, panelRead, chosen, voteCount, screen, positions],
   )
   const voteDate = keptVote !== null && keptVote.vote.id === remembered ? keptVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
@@ -459,7 +475,7 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   )
   const sideLegend = useMemo(
     () =>
-      colored && sideLegendOf({ legend: colored.paint.legend, vote: legendVote, hollow: staged.scene.hollow, emptySeats: drawnEmptySeats(staged.scene.marks) }),
+      colored && sideLegendOf({ legend: colored.paint.legend, vote: legendVote, hollow: staged.scene.hollow, vacancies: drawnVacancies(staged.scene.marks) }),
     [colored, legendVote, staged.scene],
   )
 

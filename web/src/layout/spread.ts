@@ -5,7 +5,9 @@ const SETTLED = 0.99
 
 type Moving = { x: number; y: number }
 
-export type Spread = { readonly points: readonly Point[]; readonly settled: boolean }
+type Spreading<T extends Point> = Omit<T, "x" | "y"> & Moving
+
+export type Spread<T extends Point = Point> = { readonly points: readonly Spreading<T>[]; readonly settled: boolean }
 
 function pushApart(a: Moving, b: Moving, separation: number): boolean {
   const dx = b.x - a.x
@@ -20,8 +22,8 @@ function pushApart(a: Moving, b: Moving, separation: number): boolean {
   return distance < separation * SETTLED
 }
 
-export function spreadPoints(homes: readonly Point[], separation: number, rounds = MAX_ROUNDS): Spread {
-  const moving = homes.map(({ x, y }): Moving => ({ x, y }))
+export function spreadPoints<T extends Point>(homes: readonly T[], separation: number, rounds = MAX_ROUNDS): Spread<T> {
+  const moving = homes.map((home): Spreading<T> => ({ ...home }))
   const cellOf = (p: Moving) => [Math.floor(p.x / separation), Math.floor(p.y / separation)] as const
   for (let round = 0; round < rounds; round++) {
     const grid = Map.groupBy(moving.entries(), ([, p]) => cellOf(p).join(" "))

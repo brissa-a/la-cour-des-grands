@@ -1,4 +1,5 @@
 import { loadCatalog } from "../data/catalog.ts"
+import { positionsOf } from "../data/constituencyMap.ts"
 import { parseCsv } from "../data/csvRows.ts"
 import { deputyId } from "../data/deputyId.ts"
 import { colorableFeatures, INIT_FILE } from "../data/features.ts"
@@ -28,6 +29,7 @@ export async function loadShareData(read: ReadText): Promise<ShareData> {
   return {
     features,
     defaultColor,
+    positions: positionsOf(catalog),
     people: new Map(rows.map(({ deputy_id, first_name, last_name }) => [deputyId(deputy_id), { first_name, last_name }])),
     votes,
     generated: catalog.generated,

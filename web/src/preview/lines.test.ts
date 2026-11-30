@@ -15,7 +15,7 @@ const AGE: NumberFeature = { kind: "number", key: "deputies/init.csv:age", file:
 
 function read(feature: CategoryFeature) {
   const values = { kind: "category" as const, feature, valueOf: new Map([[PA0, "a"]]), table: [{ value: "a", label: "A", short: undefined, color: "#123" }] }
-  const reading = readingOf(feature, { drawn: [PA0], values: new Map([[feature.key, values]]), vote: null, seats })
+  const reading = readingOf(feature, { drawn: [PA0], values: new Map([[feature.key, values]]), vote: null, seats, places: null })
   assert.ok(reading && "nominal" in reading.data)
   return { reading, paint: paintParts(reading.data.nominal) }
 }
@@ -28,7 +28,7 @@ test("the card gives the colour value with its dot, unless the card header alrea
 test("the layout value is given only when the layout groups by another feature than the colour, and never for the room", () => {
   const colored = read(category("f:c"))
   const values = { kind: "number" as const, feature: AGE, valueOf: new Map([[PA0, 57]]) }
-  const age = readingOf(AGE, { drawn: [PA0], values: new Map([[AGE.key, values]]), vote: null, seats })
+  const age = readingOf(AGE, { drawn: [PA0], values: new Map([[AGE.key, values]]), vote: null, seats, places: null })
   assert.ok(age)
   assert.deepEqual(layoutLine(age, colored, PA0), { label: "57 ans", caption: null, missing: false })
   assert.equal(layoutLine(colored.reading, colored, PA0), null)

@@ -37,8 +37,10 @@ export type SideLegendInputs = {
   readonly legend: Legend
   readonly vote: { readonly kind: VoteKind; readonly tally: Tally } | null
   readonly hollow: ReadonlySet<DeputyId>
-  readonly emptySeats: number
+  readonly vacancies: Vacancies
 }
+
+export type Vacancies = { readonly count: number; readonly of: "seats" | "constituencies" }
 
 export const UNVOICED = "unvoiced"
 
@@ -56,7 +58,10 @@ const NOT_VOTING_WORDS: Words = ["non-votant (présidence ou ministre)", "non-vo
 
 const ABSENT_WORDS: Readonly<Record<Ballot, Words>> = { open: ["absent", "absents"], censure: ["absent ou contre", "absents ou contre"] }
 
-const EMPTY_SEAT_WORDS: Words = ["siège sans député", "sièges sans député"]
+const EMPTY_WORDS: Readonly<Record<Vacancies["of"], Words>> = {
+  seats: ["siège sans député", "sièges sans député"],
+  constituencies: ["circonscription sans député", "circonscriptions sans député"],
+}
 
 const UNVOICED_WORDS: Readonly<Record<Ballot, Words>> = { open: ["n'a pas voté :", "n'ont pas voté :"], censure: ["n'a pas voté pour :", "n'ont pas voté pour :"] }
 
@@ -70,13 +75,13 @@ const CAUTION: Readonly<Record<Ballot, string>> = {
 
 const TICKS_PER_SPAN = 6
 
-export function sideLegendOf({ legend, vote, hollow, emptySeats }: SideLegendInputs): SideLegend {
+export function sideLegendOf({ legend, vote, hollow, vacancies }: SideLegendInputs): SideLegend {
   switch (legend.kind) {
     case "ramp":
       return { kind: "ramp", legend, ticks: insideTicks(legend.min, legend.max) }
     case "swatches":
       return vote === null
-        ? { kind: "values", values: legend.swatches.map(part => partValue(part, hollow)), emptySeats: emptySeats > 0 ? { count: emptySeats, label: wordFor(emptySeats, EMPTY_SEAT_WORDS) } : null }
+        ? { kind: "values", values: legend.swatches.map(part => partValue(part, hollow)), emptySeats: vacancies.count > 0 ? { count: vacancies.count, label: wordFor(vacancies.count, EMPTY_WORDS[vacancies.of]) } : null }
         : voteLegend(legend.swatches, vote, hollow)
   }
 }
@@ -161,8 +166,12 @@ function valuesOf(legend: SideLegend): readonly LegendValue[] {
   }
 }
 
-export function drawnEmptySeats(marks: readonly Mark[]): number {
-  return marks.reduce((count, mark) => (mark.kind === "room" ? count + mark.empty.length : count), 0)
+export function drawnVacancies(marks: readonly Mark[]): Vacancies {
+  for (const mark of marks) {
+    if (mark.kind === "room") return { count: mark.empty.length, of: "seats" }
+    if (mark.kind === "map") return { count: mark.empty.length, of: "constituencies" }
+  }
+  return { count: 0, of: "seats" }
 }
 
 // The figure lights what is pointed at in the vote's counts while the pointer is there, the legend's lit value otherwise.

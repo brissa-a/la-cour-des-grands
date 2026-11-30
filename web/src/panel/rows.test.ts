@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { constituencyCode } from "../address/codes.ts"
+import { PLACE, SEAT, type Places } from "../sources/shapes.ts"
 import { test } from "node:test"
 import type { CategoryFeature } from "../data/features.ts"
 import { PANEL_ORDER } from "../sources/views.ts"
@@ -24,7 +26,7 @@ import {
 import { voteId } from "../votes/voteId.ts"
 import { CHANNELS, chosenOf, choiceKey, greyedReason, holds, layoutHint, offerLabel, panelRows, PHONE_LAYOUTS, pressed, replaces, rowHint, rowKey, rowTip, unfoldedRow, type ChosenVote, type Offer, type Row, type RowKey } from "./rows.ts"
 
-const rowsWith = (chosen: ChosenVote | null, reading = readerOf([])) => panelRows({ features: FEATURES, order: [GROUP.key], reading, chosen, votes: null, screen: "desktop" })
+const rowsWith = (chosen: ChosenVote | null, reading = readerOf([])) => panelRows({ features: FEATURES, order: [GROUP.key], reading, chosen, votes: null, screen: "desktop", positions: [SEAT] })
 
 const named = (rows: readonly Row[], name: string) => rows.find(row => row.name === name) ?? assert.fail(name)
 
@@ -47,7 +49,7 @@ export const PHONE_HEMICYCLE_FOR_A_CATEGORY = {
 test("rows follow the panel's order, then the other features in catalog order, then the seat and the vote, each with the colourings and forms the registries accept", () => {
   const REGION: CategoryFeature = { ...CIVILITY, key: "deputies/init.csv:region", title: "Région" }
   const OTHER: CategoryFeature = { ...CIVILITY, key: "f:other", title: "Autre" }
-  const rows = panelRows({ features: [OTHER, CIVILITY, AGE, REGION, GROUP], order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop" })
+  const rows = panelRows({ features: [OTHER, CIVILITY, AGE, REGION, GROUP], order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
   assert.deepEqual(
     rows.map(row => [row.name, row.color.map(offer => offer.label), row.layout.map(offer => offer.label)]),
     [
@@ -63,8 +65,32 @@ test("rows follow the panel's order, then the other features in catalog order, t
   for (const row of rows) for (const offer of [...row.color, ...row.layout]) assert.equal(rowKey(mainOf(offer.choice)), row.key, `${row.name} ${offer.label}`)
 })
 
+test("where the data has the map, the constituencies come after the seat and offer the map, on the computer only until the phone's bottom sheet", () => {
+  const rows = (screen: "desktop" | "phone") =>
+    panelRows({ features: [GROUP], order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen, positions: [SEAT, PLACE] }).map(row => [row.name, row.layout.map(offer => offer.label)])
+  assert.deepEqual(rows("desktop"), [
+    ["Groupe politique", ["Colonnes", "Demi-anneaux"]],
+    ["Siège", ["Hémicycle"]],
+    ["Circonscription", ["Carte"]],
+    ["Vote sur un scrutin", ["Colonnes", "Demi-anneaux"]],
+  ])
+  assert.deepEqual(rows("phone").map(([name]) => name), ["Groupe politique", "Siège", "Vote sur un scrutin"])
+})
+
+test("the constituencies' head counts the constituencies of the data once the map is read, and their row tells each deputy is in theirs", () => {
+  const code = (value: string) => constituencyCode(value) ?? assert.fail(value)
+  const label = { department: "Ain", department_number: "01", constituency_number: "1" }
+  const places: Places = { codeOf: new Map(), held: new Set(), atlas: { map: new Map(), labels: new Map([[code("01-1"), label], [code("01-2"), label], [code("099-1"), label]]) } }
+  const head = (reading: ReturnType<typeof readerOf>) =>
+    panelRows({ features: [], order: [], reading, chosen: null, votes: null, screen: "desktop", positions: [PLACE] }).flatMap(row => (row.kind === "feature" ? row.figures : []))
+  assert.deepEqual(head(readerOf([], null, places)), [{ value: "3", unit: "circonscriptions" }])
+  assert.deepEqual(head(readerOf([])), [])
+  const map = { form: "map", picks: { main: PLACE } } as const
+  assert.equal(layoutHint(map, readerOf([], null, places)(PLACE)), "Chaque député dans sa circonscription")
+})
+
 test("on the phone the features keep their columns alone while the vote keeps its half rings, as before the half circle opened to features", () => {
-  const rows = panelRows({ features: [GROUP, AGE, CIVILITY], order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "phone" })
+  const rows = panelRows({ features: [GROUP, AGE, CIVILITY], order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "phone", positions: [SEAT] })
   assert.deepEqual(
     rows.map(row => [row.name, row.layout.map(offer => offer.label)]),
     [
@@ -119,7 +145,7 @@ test("a row head puts each value before its unit: the count of each of a few val
     categoryValues(THREE, table("x", "y", "z"), ["x", "y", "z", "x", "x", "x"]),
     numberValues(AGE, [83, 25, null, 52, 40, 61]),
   ])
-  const rows = panelRows({ features: [GROUP, CIVILITY, REGION, OTHER, THREE, AGE], order: [GROUP.key], reading, chosen: null, votes: null, screen: "desktop" })
+  const rows = panelRows({ features: [GROUP, CIVILITY, REGION, OTHER, THREE, AGE], order: [GROUP.key], reading, chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
   const heads = rows.flatMap(row => (row.kind === "feature" ? [[row.name, row.figures.map(({ value, unit }) => `${value} ${unit}`)]] : []))
   assert.deepEqual(heads, [
     ["Groupe politique", ["5 groupes"]],
@@ -134,13 +160,13 @@ test("a row head puts each value before its unit: the count of each of a few val
 
 test("a number head shows one value when all are equal and nothing when none is known, and an unloaded feature shows no value yet", () => {
   const head = (held: readonly (number | null)[]) => {
-    const rows = panelRows({ features: [AGE], order: [], reading: readerOf([numberValues(AGE, held)]), chosen: null, votes: null, screen: "desktop" })
+    const rows = panelRows({ features: [AGE], order: [], reading: readerOf([numberValues(AGE, held)]), chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
     const [row] = rows
     return row?.kind === "feature" ? row.figures : assert.fail()
   }
   assert.deepEqual(head([52, 52, null, null, null, 52]), [{ value: "52", unit: "ans" }])
   assert.deepEqual(head([null, null, null, null, null, null]), [])
-  const unloaded = panelRows({ features: FEATURES, order: [GROUP.key], reading: () => null, chosen: null, votes: null, screen: "desktop" })
+  const unloaded = panelRows({ features: FEATURES, order: [GROUP.key], reading: () => null, chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
   assert.deepEqual(unloaded.map(row => (row.kind === "feature" ? row.figures : null)), [[], [], [], [], null])
 })
 
@@ -181,7 +207,7 @@ test("the order hint elides « de » before a vowel, accented or capital, but no
 
 test("before a vote is chosen the vote row's head counts the scrutins, when the catalog knows how many, and a chosen vote leaves its number to say instead", () => {
   const head = (chosen: ChosenVote | null, votes: number | null) => {
-    const row = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen, votes, screen: "desktop" }).at(-1)
+    const row = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen, votes, screen: "desktop", positions: [SEAT] }).at(-1)
     return row?.kind === "vote" ? row.figures : assert.fail()
   }
   assert.deepEqual(head(null, 8672), [{ value: "8 672", unit: "scrutins" }])

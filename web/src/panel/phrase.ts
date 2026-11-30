@@ -2,7 +2,7 @@ import type { FeatureKey } from "../data/features.ts"
 import { refusalOf, type FormName, type LayoutChoice } from "../forms/registry.ts"
 import type { ColorChoice } from "../paint/registry.ts"
 import { longDate } from "../profile/format.ts"
-import type { SeatSource, Source } from "../sources/shapes.ts"
+import type { Positional, Source } from "../sources/shapes.ts"
 import { readsVote, type View } from "../view/view.ts"
 import { rowKey, type Offer, type Row } from "./rows.ts"
 import type { Intent } from "./viewState.ts"
@@ -23,14 +23,14 @@ export type PhraseInputs = { readonly view: View; readonly rows: readonly Row[];
 
 type Words = { readonly rank: string; readonly color: string }
 
-const LAYOUT_WORDS: { readonly [F in FormName]: string } = { hemicycle: "dans l'hémicycle", columns: "en colonnes", halfRings: "en demi-cercle" }
+const LAYOUT_WORDS: { readonly [F in FormName]: string } = { hemicycle: "dans l'hémicycle", columns: "en colonnes", halfRings: "en demi-cercle", map: "sur la carte" }
 
-const FORM_NAMES: readonly FormName[] = ["hemicycle", "columns", "halfRings"]
+const FORM_NAMES: readonly FormName[] = ["hemicycle", "columns", "halfRings", "map"]
 
 const SHORT_NOUNS: ReadonlyMap<string, string> = new Map<FeatureKey, string>([["deputies/init.csv:group", "groupe"]])
 
 const RANK_TITLE = "Rangés par"
-const EACH_IN_PLACE = "chacun à sa place"
+const EACH_IN_PLACE: { readonly [K in Positional["kind"]]: string } = { seat: "chacun à sa place", place: "chacun dans sa circonscription" }
 const ASKED = "leur vote ?"
 const SAME_VOTE = "ce vote"
 const CHOOSE_VOTE = "à choisir dans la liste des votes"
@@ -40,9 +40,9 @@ export function phraseOf({ view, rows, pending, vote }: PhraseInputs): Phrase {
   const layout: LayoutChoice = pending?.channel === "layout" ? pending.choice : view.layout
   const color: ColorChoice = pending?.channel === "color" ? pending.choice : view.color
   const waitingWhy = (offer: Offer, why: string) => (vote === null && readsVote(offer.choice) ? why : null)
-  const words = (source: Exclude<Source, SeatSource>) => wordsOf(source, vote)
+  const words = (source: Exclude<Source, Positional>) => wordsOf(source, vote)
   const rowsOf = (source: Source) => rows.filter(row => row.key === rowKey(source))
-  const choosable = rows.flatMap(row => (row.source.kind === "seat" ? [] : [{ row, source: row.source }]))
+  const choosable = rows.flatMap(row => (row.source.kind === "seat" || row.source.kind === "place" ? [] : [{ row, source: row.source }]))
   const ranking = layout.picks.main
 
   const layoutOptions = FORM_NAMES.flatMap((form): PhraseOption[] => {
@@ -68,8 +68,8 @@ export function phraseOf({ view, rows, pending, vote }: PhraseInputs): Phrase {
   return {
     layout: menu("Disposition", LAYOUT_WORDS[layout.form], false, layoutOptions),
     rank:
-      ranking.kind === "seat"
-        ? { kind: "fixed", title: RANK_TITLE, word: EACH_IN_PLACE }
+      ranking.kind === "seat" || ranking.kind === "place"
+        ? { kind: "fixed", title: RANK_TITLE, word: EACH_IN_PLACE[ranking.kind] }
         : menu(RANK_TITLE, askedRank ? ASKED : words(ranking).rank, askedRank, rankOptions),
     color: menu("Colorés selon", askedColor ? ASKED : sameVote ? SAME_VOTE : words(color.of).color, askedColor, colorOptions),
   }
@@ -79,7 +79,7 @@ function menu(title: string, word: string, asked: boolean, options: readonly Phr
   return { kind: "menu", title, word, asked, options }
 }
 
-function wordsOf(source: Exclude<Source, SeatSource>, vote: PhraseVote | null): Words {
+function wordsOf(source: Exclude<Source, Positional>, vote: PhraseVote | null): Words {
   switch (source.kind) {
     case "vote": {
       const said = vote?.date ? `leur vote du ${longDate(vote.date)}` : "leur vote"

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { PLACE, SEAT } from "../sources/shapes.ts"
 import { test } from "node:test"
 import type { CategoryFeature, ColorableFeature } from "../data/features.ts"
 import { PANEL_ORDER } from "../sources/views.ts"
@@ -10,7 +11,7 @@ import type { Intent } from "./viewState.ts"
 
 const REGION: CategoryFeature = { ...CIVILITY, key: "deputies/init.csv:region", title: "Région" }
 
-const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop" })
+const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
 
 const ROWS = rowsOf([...FEATURES, REGION])
 
@@ -88,6 +89,21 @@ test("ranked by the regions, the half circle falls to the colour's source, else 
   const alone = phrase({ scrutin: null, color: { paint: "palette", of: REGION }, layout: regions }, null, null, REGION_ONLY)
   assert.deepEqual(listed(alone.layout).at(-1), ["en demi-cercle", false, "selon un vote, à choisir dans la liste des votes"])
   assert.deepEqual(offered(alone.layout, "en demi-cercle"), VOTE_RINGS)
+})
+
+test("where the data has the map, the layout menu ends with it, and on the map each deputy is fixed in their constituency", () => {
+  const rows = panelRows({ features: FEATURES, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT, PLACE] })
+  const map = { form: "map", picks: { main: PLACE } } as const
+  const atRest = phrase(DEFAULT_VIEW, null, null, rows)
+  assert.deepEqual(listed(atRest.layout).map(([label]) => label), ["dans l'hémicycle", "en colonnes", "en demi-cercle", "sur la carte"])
+  assert.deepEqual(offered(atRest.layout, "sur la carte"), map)
+  const onMap = phrase({ scrutin: null, color: AGE_COLOR, layout: map }, null, null, rows)
+  assert.deepEqual(said(onMap), ["sur la carte", "chacun dans sa circonscription", "leur âge"])
+  assert.deepEqual(onMap.rank, { kind: "fixed", title: "Rangés par", word: "chacun dans sa circonscription" })
+  assert.deepEqual(listed(onMap.layout).map(([, checked]) => checked), [false, false, false, true])
+  assert.deepEqual(offered(onMap.layout, "en colonnes"), { form: "columns", picks: { main: AGE } })
+  assert.deepEqual(offered(onMap.layout, "dans l'hémicycle"), HEMICYCLE)
+  assert.ok(listed(phrase({ scrutin: null, color: GROUP_COLOR, layout: GROUP_COLUMNS }, null, null, rows).rank).every(([label]) => label !== "Circonscription" && label !== "Siège"))
 })
 
 test("a form that no source can take is left out of the layout menu", () => {

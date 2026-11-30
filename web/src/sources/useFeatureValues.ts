@@ -11,6 +11,7 @@ export function featuresOf(sources: readonly Source[]): ColorableFeature[] {
         return [source]
       case "vote":
       case "seat":
+      case "place":
         return []
     }
   })

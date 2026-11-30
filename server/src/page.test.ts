@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
+import { PLACE, SEAT } from "../../web/src/sources/shapes.ts"
 import { DATA, ORIGIN, RENDER, SHA } from "./fixture.test.ts"
 import { answerPage, type PageAnswer, type PageSite } from "./page.ts"
 import type { Releases } from "./releases.ts"
@@ -47,6 +48,17 @@ test("a link in another order, with defaults, unknown parameters or an empty que
     assert.deepEqual(answer(rawQuery), { kind: "redirect", location }, rawQuery ?? "no query")
     page(location === "/" ? null : location.slice(2))
   }
+})
+
+test("a map link is served on data with the map, titled by its phrase, and sent to the hemicycle on data without it", () => {
+  const withMap: Releases = { kind: "ready", current: { version: SHA, data: { ...DATA, positions: [SEAT, PLACE] } }, previous: null }
+  assert.deepEqual(answer("chart=place&layout=map", withMap), { kind: "redirect", location: "/?layout=map" })
+  const served = answer("layout=map", withMap)
+  assert.ok(served.kind === "page")
+  assert.equal(tag(served.html, "og:title"), "Groupe politique en couleur · Circonscription sur la carte")
+  assert.equal(tag(served.html, "og:url"), "https://lcdg.kxv.fr/?layout=map")
+  assert.match(tag(served.html, "og:image") ?? "", /\.jpg\?layout=map$/)
+  assert.deepEqual(answer("layout=map"), { kind: "redirect", location: "/" })
 })
 
 test("a v1 link is sent in one redirect to the v2 view it showed, which is then served", () => {

@@ -26,6 +26,7 @@ export const COLORINGS: { readonly [P in PaintName]: (source: Source) => Extract
         return { paint: "palette", of: source }
       case "number":
       case "seat":
+      case "place":
         return null
     }
   },

@@ -1,15 +1,14 @@
-import type { Hub, Lay, Mark, Tone } from "../forms/form.ts"
+import type { Fit, Hub, Lay, Mark, Tone } from "../forms/form.ts"
 import { textEm } from "../forms/text.ts"
 import type { Point } from "../sources/shapes.ts"
 
 export type RoomMark = Extract<Mark, { kind: "room" }>
 
-type RoomAttributes = {
-  readonly room: string
-  readonly fit: string
-  readonly background: string
-  readonly seat: (seat: Point) => { readonly cx: number; readonly cy: number; readonly r: number }
-}
+export type MapMark = Extract<Mark, { kind: "map" }>
+
+type FittedAttributes = { readonly outer: string; readonly fit: string; readonly background: string }
+
+type RoomAttributes = FittedAttributes & { readonly seat: (seat: Point) => { readonly cx: number; readonly cy: number; readonly r: number } }
 
 type TextAttributes = {
   readonly textAnchor: "start" | "middle" | "end"
@@ -48,14 +47,17 @@ export function nameAttributes(at: Point, lay: Lay): NameAttributes | null {
   }
 }
 
-// The room draws at `scale` times its own units, like the dots, then shrinks back, so the fit's transition repaints in Chrome.
-export function roomAttributes({ fit, radius }: RoomMark, scale: number): RoomAttributes {
+// A background draws at `scale` times its own units, like the dots, then shrinks back, so the fit's transition repaints in Chrome.
+export function fittedAttributes(fit: Fit, scale: number): FittedAttributes {
   return {
-    room: `scale(${1 / scale})`,
+    outer: `scale(${1 / scale})`,
     fit: `translate(${fit.offset.x * scale}px, ${fit.offset.y * scale}px) scale(${fit.scale})`,
     background: `scale(${scale})`,
-    seat: ({ x, y }) => ({ cx: x * scale, cy: y * scale, r: radius * scale }),
   }
+}
+
+export function roomAttributes({ fit, radius }: RoomMark, scale: number): RoomAttributes {
+  return { ...fittedAttributes(fit, scale), seat: ({ x, y }) => ({ cx: x * scale, cy: y * scale, r: radius * scale }) }
 }
 
 export function captionIn({ box, size }: Hub, text: string): Caption {

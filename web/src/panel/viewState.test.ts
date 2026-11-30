@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
+import { SEAT } from "../sources/shapes.ts"
 import { test } from "node:test"
 import { VOTE_COLOR, type PlainView, type View, type VoteView } from "../view/view.ts"
 import { AGE_COLOR, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
 import { panelRows, type Offer } from "./rows.ts"
 import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, waitsFor, type Intent, type NoVote, type ViewState, type VoteChosen } from "./viewState.ts"
 
-const ROWS = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen: null, votes: null, screen: "desktop" })
+const ROWS = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen: null, votes: null, screen: "desktop", positions: [SEAT] })
 
 function offer(name: string, channel: "color" | "layout", index = 0): Offer {
   const row = ROWS.find(r => r.name === name) ?? assert.fail(name)

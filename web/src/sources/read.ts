@@ -3,7 +3,7 @@ import type { FeatureKey } from "../data/features.ts"
 import { numberFormat } from "../profile/format.ts"
 import type { ReadVote } from "../votes/sources.ts"
 import { binnedParts, categoryParts, voteParts, voteTurnout } from "./parts.ts"
-import { MISSING, NOT_GIVEN, SEAT, type Line, type Numbers, type Parts, type Reading, type Seats, type Source } from "./shapes.ts"
+import { MISSING, NOT_GIVEN, PLACE, SEAT, type Line, type Numbers, type Parts, type Places, type Reading, type Seats, type Source } from "./shapes.ts"
 import type { FeatureValues, NumberValues } from "./values.ts"
 import { numberView } from "./views.ts"
 
@@ -12,9 +12,10 @@ export type ReadInputs = {
   readonly values: ReadonlyMap<FeatureKey, FeatureValues>
   readonly vote: ReadVote | null
   readonly seats: Seats
+  readonly places: Places | null
 }
 
-export function readingOf(source: Source, { drawn, values: loaded, vote, seats }: ReadInputs): Reading | null {
+export function readingOf(source: Source, { drawn, values: loaded, vote, seats, places }: ReadInputs): Reading | null {
   switch (source.kind) {
     case "category": {
       const values = loaded.get(source.key)
@@ -35,6 +36,8 @@ export function readingOf(source: Source, { drawn, values: loaded, vote, seats }
     }
     case "seat":
       return readSeats(seats)
+    case "place":
+      return places && { source: PLACE, data: { places }, lineOf: () => null }
   }
 }
 

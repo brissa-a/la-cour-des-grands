@@ -4,7 +4,7 @@ import { FORMS, layoutsOf, picksOf, type FormName, type FormsFor, type LayoutCho
 import type { Glyph } from "../glyph/glyph.ts"
 import { coloringsOf, PAINTS, type ColorChoice } from "../paint/registry.ts"
 import { numberFormat } from "../profile/format.ts"
-import { MISSING, SEAT, sourceKey, VOTE, type Data, type Numbers, type Part, type Reading, type Shape, type Source, type SourceKind, type VoteSource } from "../sources/shapes.ts"
+import { MISSING, sourceKey, VOTE, type Data, type Numbers, type Part, type Positional, type Reading, type Shape, type Source, type SourceKind, type VoteSource } from "../sources/shapes.ts"
 import { partNoun } from "../sources/views.ts"
 import { mainOf, type View } from "../view/view.ts"
 import type { ReadVote } from "../votes/sources.ts"
@@ -47,6 +47,7 @@ export type RowInputs = {
   readonly chosen: ChosenVote | null
   readonly votes: number | null
   readonly screen: Screen
+  readonly positions: readonly Positional[]
 }
 
 const LISTED_PARTS = 3
@@ -61,11 +62,13 @@ export const PHONE_LAYOUTS: { readonly [K in SourceKind]: readonly FormsFor<K>[]
   number: ["columns"],
   vote: ["columns", "halfRings"],
   seat: ["hemicycle"],
+  place: [],
 }
 
-export function panelRows({ features, order, reading, chosen, votes, screen }: RowInputs): Row[] {
+export function panelRows({ features, order, reading, chosen, votes, screen, positions }: RowInputs): Row[] {
   const listed = order.flatMap(key => features.filter(feature => feature.key === key))
-  const sources = [...listed, ...features.filter(feature => !order.includes(feature.key)), SEAT]
+  const shownPositions = positions.filter(source => screen === "desktop" || PHONE_LAYOUTS[source.kind].length > 0)
+  const sources = [...listed, ...features.filter(feature => !order.includes(feature.key)), ...shownPositions]
   const featureRows = sources.map(
     (source): FeatureRow => ({
       kind: "feature",
@@ -97,6 +100,8 @@ function nameOf(source: Source): string {
       return source.title
     case "seat":
       return "Siège"
+    case "place":
+      return "Circonscription"
     case "vote":
       return "Vote sur un scrutin"
   }
@@ -124,8 +129,10 @@ export function rowSubject(row: Row): string {
   return row.kind === "vote" ? subjectOf(VOTE, row.chosen) : row.name
 }
 
+const LAYOUT_PHRASES: { readonly [F in FormName]: string } = { hemicycle: "en hémicycle", columns: "en colonnes", halfRings: "en demi-anneaux", map: "sur la carte" }
+
 export function layoutPhrase(form: FormName): string {
-  return `en ${FORMS[form].label.toLocaleLowerCase("fr-FR")}`
+  return LAYOUT_PHRASES[form]
 }
 
 export function offerLabel(row: Row, offer: Offer): string {
@@ -192,6 +199,7 @@ const HINTS: { readonly [S in Shape]: (input: Data[S]) => string | null } = {
   turnout: ({ present }) => fromTo(present),
   numbers: () => null,
   seats: () => "Chaque député à sa place",
+  places: () => "Chaque député dans sa circonscription",
 }
 
 function hintOf<S extends Shape>(shape: S, data: Partial<Pick<Data, S>>): string | null | undefined {
@@ -226,6 +234,8 @@ function figuresOf(source: Exclude<Source, VoteSource>, reading: Reading | null)
       return data.numbers ? rangeFigures(data.numbers) : []
     case "seat":
       return data.seats ? [measure(data.seats.seatOf.size + data.seats.empty.length, "sièges")] : []
+    case "place":
+      return data.places ? [measure(data.places.atlas.labels.size, "circonscriptions")] : []
   }
 }
 

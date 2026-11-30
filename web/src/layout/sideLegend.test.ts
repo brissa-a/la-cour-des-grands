@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { deputyId, type DeputyId } from "../data/deputyId.ts"
 import { parseViewBox } from "../data/viewBox.ts"
 import type { Mark } from "../forms/form.ts"
+import type { MapLayout } from "../forms/mapLayout.ts"
 import type { Legend } from "../paint/paint.ts"
 import { seatsOf } from "../sources/seats.ts"
 import { MISSING, NOT_GIVEN, type ColoredPart } from "../sources/shapes.ts"
@@ -13,7 +14,7 @@ import type { VoteKind } from "../votes/votes.ts"
 import {
   CENSURE_THRESHOLD,
   DARK,
-  drawnEmptySeats,
+  drawnVacancies,
   highlightOf,
   insideTicks,
   keyOfDeputy,
@@ -27,6 +28,7 @@ import {
   type LegendValue,
   type RampLegend,
   type SideLegend,
+  type Vacancies,
   type Unvoiced,
 } from "./sideLegend.ts"
 
@@ -79,7 +81,7 @@ export const impossible: readonly (Unvoiced | SideLegend)[] = [
 ]
 
 test("each value comes with its count, a group under its full name followed by its short one, a value without a short name under its name alone", () => {
-  const legend = valuesOf(sideLegendOf({ legend: swatches(part("soc", FOR, "SOC", "Socialistes et apparentés"), part("m", AGAINST, "M.")), vote: null, hollow: NONE, emptySeats: 0 }))
+  const legend = valuesOf(sideLegendOf({ legend: swatches(part("soc", FOR, "SOC", "Socialistes et apparentés"), part("m", AGAINST, "M.")), vote: null, hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(said(legend.values), ["3 Socialistes et apparentés (SOC)", "2 M."])
   assert.deepEqual(
     legend.values.map(value => value.color),
@@ -87,18 +89,20 @@ test("each value comes with its count, a group under its full name followed by i
   )
 })
 
-test("the empty seats drawn are counted beside the values of a feature, one in the singular, none without a line", () => {
-  const seats = (emptySeats: number) => valuesOf(sideLegendOf({ legend: swatches(part("soc", FOR)), vote: null, hollow: NONE, emptySeats })).emptySeats
-  assert.deepEqual(seats(8), { count: 8, label: "sièges sans député" })
-  assert.deepEqual(seats(2), { count: 2, label: "sièges sans député" })
-  assert.deepEqual(seats(1), { count: 1, label: "siège sans député" })
-  assert.equal(seats(0), null)
+test("the empty seats or constituencies drawn are counted beside the values of a feature, one in the singular, none without a line", () => {
+  const empty = (count: number, of: Vacancies["of"]) => valuesOf(sideLegendOf({ legend: swatches(part("soc", FOR)), vote: null, hollow: NONE, vacancies: { count, of } })).emptySeats
+  assert.deepEqual(empty(8, "seats"), { count: 8, label: "sièges sans député" })
+  assert.deepEqual(empty(2, "seats"), { count: 2, label: "sièges sans député" })
+  assert.deepEqual(empty(1, "seats"), { count: 1, label: "siège sans député" })
+  assert.equal(empty(0, "seats"), null)
+  assert.deepEqual(empty(3, "constituencies"), { count: 3, label: "circonscriptions sans député" })
+  assert.deepEqual(empty(1, "constituencies"), { count: 1, label: "circonscription sans député" })
 })
 
 test("a vote is told by its official counts, a deputy who voted but is not drawn counted with the others and lighting nobody", () => {
   const parts = [position("for", FOR), position("absent", ABSENT)]
   const tally: Tally = { for: 289, against: 0, abstain: 1, not_voting: 2, absent: 4 }
-  const legend = voteOf(sideLegendOf({ legend: swatches(...parts), vote: { kind: "censure_motion", tally }, hollow: NONE, emptySeats: 0 }))
+  const legend = voteOf(sideLegendOf({ legend: swatches(...parts), vote: { kind: "censure_motion", tally }, hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(
     legend.cast.map(value => [value.count, value.label, value.members]),
     [[289, "pour", FOR]],
@@ -112,7 +116,7 @@ test("a vote is told by its official counts, a deputy who voted but is not drawn
       [5, "absents ou contre", ABSENT],
     ],
   )
-  const one = voteOf(sideLegendOf({ legend: swatches(), vote: { kind: "ordinary", tally: { for: 1, against: 0, abstain: 0, not_voting: 0, absent: 1 } }, hollow: NONE, emptySeats: 0 }))
+  const one = voteOf(sideLegendOf({ legend: swatches(), vote: { kind: "ordinary", tally: { for: 1, against: 0, abstain: 0, not_voting: 0, absent: 1 } }, hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(
     one.cast.map(value => [value.count, value.label]),
     [
@@ -125,7 +129,7 @@ test("a vote is told by its official counts, a deputy who voted but is not drawn
 })
 
 test("an ordinary vote always says for, against and abstentions, even when nobody cast them, then who did not vote: the non-voting before the absent", () => {
-  const legend = voteOf(sideLegendOf({ ...voted("solemn", position("against", AGAINST), position("not_voting", NOT_VOTING), position("absent", ABSENT)), hollow: NONE, emptySeats: 8 }))
+  const legend = voteOf(sideLegendOf({ ...voted("solemn", position("against", AGAINST), position("not_voting", NOT_VOTING), position("absent", ABSENT)), hollow: NONE, vacancies: { count: 8, of: "seats" } }))
   assert.deepEqual(said(legend.cast), ["0 pour", "2 contre", "0 abstention"])
   assert.deepEqual(
     legend.cast.map(value => value.color),
@@ -140,11 +144,11 @@ test("an ordinary vote always says for, against and abstentions, even when nobod
 
 test("one deputy is said in the singular, two in the plural", () => {
   const one = ids("one", 1)
-  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", one), position("abstain", one), position("absent", one)), hollow: NONE, emptySeats: 0 }))
+  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", one), position("abstain", one), position("absent", one)), hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(said(legend.cast), ["1 pour", "0 contre", "1 abstention"])
   assert.equal(unvoicedOf(legend).label, "n'a pas voté :")
   assert.deepEqual(said(unvoicedOf(legend).parts), ["1 absent"])
-  const two = voteOf(sideLegendOf({ ...voted("ordinary", position("abstain", ids("a", 2)), position("not_voting", ids("n", 1))), hollow: NONE, emptySeats: 0 }))
+  const two = voteOf(sideLegendOf({ ...voted("ordinary", position("abstain", ids("a", 2)), position("not_voting", ids("n", 1))), hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(said(two.cast), ["0 pour", "0 contre", "2 abstentions"])
   assert.deepEqual(said(unvoicedOf(two).parts), ["1 non-votant (présidence ou ministre)"])
 })
@@ -152,32 +156,32 @@ test("one deputy is said in the singular, two in the plural", () => {
 test("on a censure motion only the votes for count: the deputies against it are told with the absents, and the note gives the 289 votes it needs", () => {
   const abstaining = ids("abstain", 1)
   const legend = voteOf(
-    sideLegendOf({ ...voted("censure_motion", position("for", FOR), position("against", AGAINST), position("abstain", abstaining), position("not_voting", NOT_VOTING), position("absent", ABSENT)), hollow: NONE, emptySeats: 0 }),
+    sideLegendOf({ ...voted("censure_motion", position("for", FOR), position("against", AGAINST), position("abstain", abstaining), position("not_voting", NOT_VOTING), position("absent", ABSENT)), hollow: NONE, vacancies: { count: 0, of: "seats" } }),
   )
   assert.deepEqual(said(legend.cast), ["3 pour"])
   assert.equal(unvoicedOf(legend).label, "n'ont pas voté pour :")
   assert.deepEqual(said(unvoicedOf(legend).parts), ["2 non-votants (présidence ou ministres)", "7 absents ou contre"])
   assert.match(legend.caution, /^Une motion de censure est un vote pour renverser le Gouvernement\. Elle doit réunir 289 voix pour être adoptée\./)
   assert.equal(CENSURE_THRESHOLD, 289)
-  const alone = voteOf(sideLegendOf({ ...voted("censure_motion", position("for", FOR), position("absent", ids("x", 1))), hollow: NONE, emptySeats: 0 }))
+  const alone = voteOf(sideLegendOf({ ...voted("censure_motion", position("for", FOR), position("absent", ids("x", 1))), hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.equal(unvoicedOf(alone).label, "n'a pas voté pour :")
   assert.deepEqual(said(unvoicedOf(alone).parts), ["1 absent ou contre"])
 })
 
 test("when everyone voted there is no line for those who did not, and the note stays", () => {
-  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", FOR), position("against", AGAINST)), hollow: NONE, emptySeats: 0 }))
+  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", FOR), position("against", AGAINST)), hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.equal(legend.unvoiced, null)
   assert.equal(legend.caution, "Ne pas voter ne veut pas dire être contre.")
 })
 
 test("a deputy drawn without a position is told after the votes cast, under the data's name for a missing value", () => {
-  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", FOR), part(MISSING, AGAINST, NOT_GIVEN)), hollow: NONE, emptySeats: 0 }))
+  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", FOR), part(MISSING, AGAINST, NOT_GIVEN)), hollow: NONE, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(said(legend.cast), ["3 pour", "0 contre", "0 abstention", `2 ${NOT_GIVEN}`])
 })
 
 test("a value is drawn hollow in the legend when all its deputies are drawn hollow on the figure", () => {
   const hollow = new Set([...ABSENT, FOR[0] ?? assert.fail()])
-  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", FOR), position("absent", ABSENT)), hollow, emptySeats: 0 }))
+  const legend = voteOf(sideLegendOf({ ...voted("ordinary", position("for", FOR), position("absent", ABSENT)), hollow, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(
     legend.cast.map(value => value.hollow),
     [false, false, false],
@@ -186,7 +190,7 @@ test("a value is drawn hollow in the legend when all its deputies are drawn holl
     unvoicedOf(legend).parts.map(value => value.hollow),
     [true],
   )
-  const values = valuesOf(sideLegendOf({ legend: swatches(part("a", ABSENT), part("b", FOR)), vote: null, hollow, emptySeats: 0 }))
+  const values = valuesOf(sideLegendOf({ legend: swatches(part("a", ABSENT), part("b", FOR)), vote: null, hollow, vacancies: { count: 0, of: "seats" } }))
   assert.deepEqual(
     values.values.map(value => value.hollow),
     [true, false],
@@ -209,36 +213,36 @@ test("the scale is marked strictly inside its range at a round step of 1, 2 or 5
 
 test("a ramp legend keeps the paint's scale and adds its inside ticks", () => {
   const ramp: Legend = { kind: "ramp", title: "Âge", unit: "ans", gradient: ["#fff", "#000"], min: 25, max: 83, mean: 52, ticks: [], missing: 0, valueOf: () => null }
-  assert.deepEqual(sideLegendOf({ legend: ramp, vote: null, hollow: NONE, emptySeats: 3 }), { kind: "ramp", legend: ramp, ticks: [30, 40, 50, 60, 70, 80] })
+  assert.deepEqual(sideLegendOf({ legend: ramp, vote: null, hollow: NONE, vacancies: { count: 3, of: "seats" } }), { kind: "ramp", legend: ramp, ticks: [30, 40, 50, 60, 70, 80] })
 })
 
 test("a value lights its deputies, the line of those who did not vote lights them all, an unknown value lights nobody", () => {
-  const legend = sideLegendOf({ ...voted("ordinary", position("for", FOR), position("not_voting", NOT_VOTING), position("absent", ABSENT)), hollow: NONE, emptySeats: 0 })
+  const legend = sideLegendOf({ ...voted("ordinary", position("for", FOR), position("not_voting", NOT_VOTING), position("absent", ABSENT)), hollow: NONE, vacancies: { count: 0, of: "seats" } })
   assert.deepEqual(membersLit(legend, "for"), FOR)
   assert.deepEqual(membersLit(legend, "absent"), ABSENT)
   assert.deepEqual(membersLit(legend, "not_voting"), NOT_VOTING)
   assert.deepEqual(membersLit(legend, UNVOICED), [...NOT_VOTING, ...ABSENT])
   assert.deepEqual(membersLit(legend, "nothing"), [])
-  const all = sideLegendOf({ ...voted("ordinary", position("for", FOR)), hollow: NONE, emptySeats: 0 })
+  const all = sideLegendOf({ ...voted("ordinary", position("for", FOR)), hollow: NONE, vacancies: { count: 0, of: "seats" } })
   assert.deepEqual(membersLit(all, UNVOICED), [])
   const unknown = ids("unknown", 1)
-  const missing = sideLegendOf({ ...voted("ordinary", position("absent", ABSENT), part(MISSING, unknown, NOT_GIVEN)), hollow: NONE, emptySeats: 0 })
+  const missing = sideLegendOf({ ...voted("ordinary", position("absent", ABSENT), part(MISSING, unknown, NOT_GIVEN)), hollow: NONE, vacancies: { count: 0, of: "seats" } })
   assert.deepEqual(membersLit(missing, MISSING), unknown)
-  const values = sideLegendOf({ legend: swatches(part(UNVOICED, AGAINST)), vote: null, hollow: NONE, emptySeats: 0 })
+  const values = sideLegendOf({ legend: swatches(part(UNVOICED, AGAINST)), vote: null, hollow: NONE, vacancies: { count: 0, of: "seats" } })
   assert.deepEqual(membersLit(values, UNVOICED), AGAINST)
 })
 
 test("a deputy's value is found among the values, and under those who did not vote, never on their head line", () => {
-  const legend = sideLegendOf({ ...voted("ordinary", position("for", FOR), position("absent", ABSENT)), hollow: NONE, emptySeats: 0 })
+  const legend = sideLegendOf({ ...voted("ordinary", position("for", FOR), position("absent", ABSENT)), hollow: NONE, vacancies: { count: 0, of: "seats" } })
   assert.equal(keyOfDeputy(legend, FOR[1] ?? assert.fail()), "for")
   assert.equal(keyOfDeputy(legend, ABSENT[2] ?? assert.fail()), "absent")
   assert.equal(keyOfDeputy(legend, deputyId("elsewhere")), null)
-  const allVoted = sideLegendOf({ ...voted("ordinary", position("for", FOR)), hollow: NONE, emptySeats: 0 })
+  const allVoted = sideLegendOf({ ...voted("ordinary", position("for", FOR)), hollow: NONE, vacancies: { count: 0, of: "seats" } })
   assert.equal(keyOfDeputy(allVoted, FOR[2] ?? assert.fail()), "for")
   assert.equal(keyOfDeputy(allVoted, deputyId("elsewhere")), null)
   const ramp: Legend = { kind: "ramp", title: "Âge", unit: "ans", gradient: ["#fff", "#000"], min: 25, max: 83, mean: 52, ticks: [], missing: 0, valueOf: () => 40 }
-  assert.equal(keyOfDeputy(sideLegendOf({ legend: ramp, vote: null, hollow: NONE, emptySeats: 0 }), FOR[0] ?? assert.fail()), null)
-  assert.equal(keyOfDeputy(sideLegendOf({ legend: swatches(part("b", FOR)), vote: null, hollow: NONE, emptySeats: 0 }), FOR[0] ?? assert.fail()), "b")
+  assert.equal(keyOfDeputy(sideLegendOf({ legend: ramp, vote: null, hollow: NONE, vacancies: { count: 0, of: "seats" } }), FOR[0] ?? assert.fail()), null)
+  assert.equal(keyOfDeputy(sideLegendOf({ legend: swatches(part("b", FOR)), vote: null, hollow: NONE, vacancies: { count: 0, of: "seats" } }), FOR[0] ?? assert.fail()), "b")
 })
 
 test("a click lights a value until a second click on it, hovering lights a value only while none is clicked", () => {
@@ -251,14 +255,17 @@ test("a click lights a value until a second click on it, hovering lights a value
   assert.deepEqual(pressedOn(pressed, "b"), { hovered: "a", pressed: null })
 })
 
-test("the empty seats are those the room draws, none without a room", () => {
+test("the vacancies are the empty seats the room draws or the empty constituencies the map draws, none without either", () => {
   const fit = { scale: 1, offset: { x: 0, y: 0 } }
   const seat = (number: string) => ({ x: 0, y: 0, number })
   const { room: drawing } = seatsOf({ deputies: [], emptySeats: [] }, { box: parseViewBox("0 0 1 1") ?? assert.fail("viewBox"), markup: "<g/>" })
   const room: Mark = { kind: "room", room: drawing, empty: [seat("1"), seat("2"), seat("3")], radius: 1, fit }
   const rule: Mark = { kind: "rule", from: { x: 0, y: 0 }, to: { x: 1, y: 0 }, tone: "base" }
-  assert.equal(drawnEmptySeats([rule, room]), 3)
-  assert.equal(drawnEmptySeats([rule]), 0)
+  const layout: MapLayout = { width: 1, height: 1, radius: 1, rowGap: 1, pointOf: new Map(), order: [], frames: [], land: "", borders: "", zoomed: null, texts: [] }
+  const map: Mark = { kind: "map", layout, empty: [{ x: 0, y: 0 }, { x: 1, y: 1 }], textSize: 1, fit }
+  assert.deepEqual(drawnVacancies([rule, room]), { count: 3, of: "seats" })
+  assert.deepEqual(drawnVacancies([rule, map]), { count: 2, of: "constituencies" })
+  assert.deepEqual(drawnVacancies([rule]), { count: 0, of: "seats" })
 })
 
 test("a value pointed at in the vote's counts lights its deputies while it is pointed at, the legend's lit value lighting them again after", () => {

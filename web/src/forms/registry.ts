@@ -5,8 +5,9 @@ import { columns } from "./columns.ts"
 import type { Frame, FormSpec, Inputs, Order, Scene, ShapeIn, Shapes } from "./form.ts"
 import { halfRings } from "./halfRings.ts"
 import { hemicycle } from "./hemicycle.ts"
+import { map } from "./map.ts"
 
-export const FORMS = { hemicycle, columns, halfRings }
+export const FORMS = { hemicycle, columns, halfRings, map }
 
 export type FormName = keyof typeof FORMS
 
@@ -43,6 +44,7 @@ export const LAYOUTS: { readonly [F in FormName]: Chooser<F> } = {
       case "vote":
         return { form: "columns", picks: { main } }
       case "seat":
+      case "place":
         return null
     }
   },
@@ -53,16 +55,18 @@ export const LAYOUTS: { readonly [F in FormName]: Chooser<F> } = {
       case "number":
         return { form: "halfRings", picks: { main } }
       case "seat":
+      case "place":
         return null
       case "vote":
         return { form: "halfRings", picks: { main } }
     }
   },
+  map: main => (main.kind === "place" ? { form: "map", picks: { main } } : null),
 }
 
 export type FormsFor<K extends SourceKind> = { [F in FormName]: K extends MainKinds<F> ? F : never }[FormName]
 
-export const DEFAULT_LAYOUT: { readonly [K in SourceKind]: FormsFor<K> } = { category: "columns", number: "columns", vote: "columns", seat: "hemicycle" }
+export const DEFAULT_LAYOUT: { readonly [K in SourceKind]: FormsFor<K> } = { category: "columns", number: "columns", vote: "columns", seat: "hemicycle", place: "map" }
 
 export const EXTRA_SLOTS: readonly string[] = [
   ...new Set(Object.values(REGISTRY).flatMap(({ slots }) => Object.keys(slots).filter(slot => slot !== "main"))),

@@ -1,3 +1,5 @@
+import type { ConstituencyCode } from "../address/codes.ts"
+import type { Atlas } from "../data/constituencyMap.ts"
 import type { CategoryFeature, NumberFeature } from "../data/features.ts"
 import type { DeputyId } from "../data/deputyId.ts"
 import type { ViewBox } from "../data/viewBox.ts"
@@ -48,12 +50,15 @@ export type Seats = {
   readonly box: ViewBox
 }
 
+export type Places = { readonly codeOf: ReadonlyMap<DeputyId, ConstituencyCode>; readonly held: ReadonlySet<ConstituencyCode>; readonly atlas: Atlas }
+
 export type Data = {
   readonly nominal: Categories
   readonly ordinal: Parts
   readonly turnout: Turnout
   readonly numbers: Numbers
   readonly seats: Seats
+  readonly places: Places
 }
 
 export type Shape = keyof Data
@@ -62,7 +67,11 @@ export type VoteSource = { readonly kind: "vote" }
 
 export type SeatSource = { readonly kind: "seat" }
 
-export type Source = CategoryFeature | NumberFeature | VoteSource | SeatSource
+export type PlaceSource = { readonly kind: "place" }
+
+export type Source = CategoryFeature | NumberFeature | VoteSource | SeatSource | PlaceSource
+
+export type Positional = SeatSource | PlaceSource
 
 export type SourceKind = Source["kind"]
 
@@ -71,6 +80,7 @@ export const OFFERS = {
   number: ["ordinal", "numbers"],
   vote: ["nominal", "turnout"],
   seat: ["seats"],
+  place: ["places"],
 } as const satisfies Readonly<Record<SourceKind, readonly Shape[]>>
 
 export type KindsFor<S extends Shape> = { [K in SourceKind]: [(typeof OFFERS)[K][number] & S] extends [never] ? never : K }[SourceKind]
@@ -89,6 +99,8 @@ export const VOTE: VoteSource = { kind: "vote" }
 
 export const SEAT: SeatSource = { kind: "seat" }
 
+export const PLACE: PlaceSource = { kind: "place" }
+
 export function sourceKey(source: Source): string {
   switch (source.kind) {
     case "category":
@@ -96,6 +108,7 @@ export function sourceKey(source: Source): string {
       return source.key
     case "vote":
     case "seat":
+    case "place":
       return source.kind
   }
 }

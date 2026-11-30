@@ -73,3 +73,9 @@ test("a point far from a crowd is not moved by it", () => {
   const { points } = spreadPoints([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 100, y: 100 }], 10)
   assert.deepEqual(points[2], { x: 100, y: 100 })
 })
+
+test("each point spread keeps what it carries beside its place, in the order given", () => {
+  const { points } = spreadPoints([{ x: 0, y: 0, code: "a" }, { x: 0, y: 0, code: "b" }, { x: 50, y: 0, code: "c" }], 10)
+  assert.deepEqual(points.map(point => point.code), ["a", "b", "c"])
+  assert.deepEqual(points.map(point => point.x), [-5, 5, 50])
+})

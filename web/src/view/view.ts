@@ -1,7 +1,7 @@
 import type { ColorableFeature, FeatureKey } from "../data/features.ts"
-import { defaultLayout, EXTRA_SLOTS, isDefaultLayout, layoutsOf, type ExtraSources, type LayoutChoice } from "../forms/registry.ts"
+import { DEFAULT_LAYOUT, defaultLayout, EXTRA_SLOTS, isDefaultLayout, layoutsOf, type ExtraSources, type LayoutChoice } from "../forms/registry.ts"
 import { COLORINGS, DEFAULT_PAINT, isDefaultColoring, type ColorChoice } from "../paint/registry.ts"
-import { SEAT, sourceKey, VOTE, type Source, type VoteSource } from "../sources/shapes.ts"
+import { SEAT, sourceKey, VOTE, type Positional, type Source, type VoteSource } from "../sources/shapes.ts"
 import type { Param } from "../param.ts"
 import { voteId, type VoteId } from "../votes/voteId.ts"
 
@@ -51,7 +51,12 @@ export function defaultColoring(features: readonly ColorableFeature[], key: Feat
   return feature ? colorFor(feature) : null
 }
 
-export function parseView(read: (name: string) => string | null, features: readonly ColorableFeature[], defaultColor: Plain<ColorChoice>): ParsedView {
+export function isPositional(source: Source): source is Positional {
+  return source.kind === SEAT.kind || source.kind === "place"
+}
+
+// A link names no chart for the deputies' own places: its layout tells which of them it draws.
+export function parseView(read: (name: string) => string | null, features: readonly ColorableFeature[], defaultColor: Plain<ColorChoice>, positions: readonly Positional[]): ParsedView {
   const feature = (key: string | null) => features.find(f => f.key === key)
   const colorFeature = feature(read("color"))
   const askedColor = colorFeature ? colorFor(colorFeature) : null
@@ -59,7 +64,8 @@ export function parseView(read: (name: string) => string | null, features: reado
   const asked = read("vote") ?? ""
   const scrutin = voteId(asked)
   const chart = read("chart")
-  const main: Source = (scrutin && chart === VOTE.kind ? VOTE : feature(chart)) ?? SEAT
+  const positional = positions.find(source => DEFAULT_LAYOUT[source.kind] === read("layout"))
+  const main: Source = (scrutin && chart === VOTE.kind ? VOTE : feature(chart)) ?? positional ?? SEAT
   const extra: ExtraSources = Object.fromEntries(
     EXTRA_SLOTS.flatMap((slot): [string, ColorableFeature][] => {
       const picked = feature(read(slot))
@@ -78,14 +84,16 @@ export function viewParams(view: View, defaultColor: FeatureKey): readonly Param
   const { color, layout } = view
   const picks: Readonly<Partial<Record<string, Source>>> = layout.picks
   const colorImplied = view.scrutin === null || readsVote(layout)
+  const positional = isPositional(layout.picks.main)
+  const layoutImplied = positional ? layout.form === HEMICYCLE.form : isDefaultLayout(layout)
   return [
     ["vote", view.scrutin],
     ["color", colorImplied && sourceKey(color.of) === defaultColor && isDefaultColoring(color) ? null : sourceKey(color.of)],
-    ["chart", layout.picks.main.kind === SEAT.kind ? null : sourceKey(layout.picks.main)],
+    ["chart", positional ? null : sourceKey(layout.picks.main)],
     ...EXTRA_SLOTS.map((slot): Param => {
       const picked = picks[slot]
       return [slot, picked ? sourceKey(picked) : null]
     }),
-    ["layout", isDefaultLayout(layout) ? null : layout.form],
+    ["layout", layoutImplied ? null : layout.form],
   ]
 }

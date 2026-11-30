@@ -86,6 +86,26 @@ a { color: var(--accent); }
 
 .room-fit { transition-property: transform; }
 
+.map { transition: opacity 0.5s; }
+
+.map.hidden { opacity: 0; pointer-events: none; }
+
+.map-fit { transition-property: transform; }
+
+.map-frame { fill: #262626; stroke: #3a3a3a; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+
+.map-land { fill: #333; fill-rule: evenodd; stroke: #292929; stroke-width: 0.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+
+.map-borders { fill: none; stroke: #5a5a5a; stroke-width: 0.7px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+.map-zoomed { fill: none; stroke: var(--muted); stroke-width: 1.2px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+
+.map-empty { fill: none; stroke: var(--muted); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+
+.map-title { fill: var(--muted); font-weight: 500; }
+
+.map-item { fill: #d6d6d6; }
+
 .chart-axes { fill: var(--muted); }
 
 .chart-axes line { stroke: var(--line); stroke-width: 0.002; }
@@ -1692,12 +1712,12 @@ a.vote-slot-link { color: var(--accent); }
 
 .site-link:hover, .site-link:focus-visible { color: var(--cream); text-decoration: underline; }
 
-[data-chrome="capture"] :is(.room, .seat-dot, .seat.highlighted .seat-dot) { transition: none; }
+[data-chrome="capture"] :is(.room, .map, .seat-dot, .seat.highlighted .seat-dot) { transition: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .stage, .deputy-panel, .deputy-panel.open, .preview-card, .preview-card.visible { transition: none; }
 
-  .room, .seat-dot, .seat.highlighted .seat-dot, .vote-header, .vote-line, .preview-photo img { transition: none; }
+  .room, .map, .seat-dot, .seat.highlighted .seat-dot, .vote-header, .vote-line, .preview-photo img { transition: none; }
 
   .sheet { animation: none; }
 }

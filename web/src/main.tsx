@@ -2,6 +2,7 @@ import { StrictMode, use, Suspense, Component, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./App.tsx"
 import { loadAssembly } from "./data/assembly.ts"
+import { positionsOf } from "./data/constituencyMap.ts"
 import { colorableFeatures, createFeatureStore } from "./data/features.ts"
 import { openSnapshot } from "./data/source.ts"
 import { parseChrome } from "./embed/chrome.ts"
@@ -22,9 +23,10 @@ const loaded = openSnapshot().then(async snapshot => {
   const cache = createFeatureCache(createFeatureStore(assembly.initRows, snapshot.read))
   const defaultColor = defaultColoring(features, DEFAULT_COLOR_FEATURE)
   if (!defaultColor) throw new Error(`catalog.json: no feature ${DEFAULT_COLOR_FEATURE}`)
-  const initial = parseView(readParam, features, defaultColor)
+  const positions = positionsOf(assembly.catalog)
+  const initial = parseView(readParam, features, defaultColor, positions)
   await cache.load(initial.fallback.of)
-  return { assembly, features, cache, initial, read: snapshot.read }
+  return { assembly, features, positions, cache, initial, read: snapshot.read }
 })
 
 function Loaded({ app }: { app: typeof loaded }) {

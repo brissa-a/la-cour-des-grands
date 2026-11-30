@@ -18,13 +18,18 @@ export function parseContours(json: unknown): Contours {
     if (commune === null) throw invalid(`${where} has no valid commune_code`)
     if (code === null) throw invalid(`${where} has no valid constituency`)
     if (feature.geometry.type !== "MultiPolygon") throw invalid(`${where} is not a MultiPolygon`)
-    const polygons = arrayOf(feature.geometry.coordinates, polygon)
-    if (polygons === null || polygons.length === 0) throw invalid(`${where} has invalid coordinates`)
+    const polygons = multiPolygon(feature.geometry.coordinates)
+    if (polygons === null) throw invalid(`${where} has invalid coordinates`)
     const unit = contours.get(commune) ?? new Map<ConstituencyCode, Polygon[]>()
     contours.set(commune, unit)
     unit.set(code, [...(unit.get(code) ?? []), ...polygons])
   }
   return contours
+}
+
+export function multiPolygon(coordinates: unknown): Polygon[] | null {
+  const polygons = arrayOf(coordinates, polygon)
+  return polygons === null || polygons.length === 0 ? null : polygons
 }
 
 function invalid(reason: string): Error {

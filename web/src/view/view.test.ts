@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { CategoryFeature, NumberFeature } from "../data/features.ts"
-import { SEAT, VOTE } from "../sources/shapes.ts"
+import { PLACE, SEAT, VOTE } from "../sources/shapes.ts"
 import { voteId } from "../votes/voteId.ts"
 import { choiceKey, panelRows, pressed } from "../panel/rows.ts"
 import { withParams } from "../url.ts"
@@ -32,13 +32,23 @@ export const impossible: readonly View[] = [
   { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "columns", picks: { main: SEAT } } },
   // @ts-expect-error half-rings of seats, which make no parts to split the arc into
   { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "halfRings", picks: { main: SEAT } } },
+  // @ts-expect-error the constituencies in colour
+  { scrutin: null, color: { paint: "palette", of: PLACE }, layout: HEMICYCLE },
+  // @ts-expect-error the hemicycle laid out by constituency
+  { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "hemicycle", picks: { main: PLACE } } },
+  // @ts-expect-error the map laid out by seat
+  { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "map", picks: { main: SEAT } } },
+  // @ts-expect-error the map laid out by a feature
+  { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "map", picks: { main: GROUP } } },
+  // @ts-expect-error columns of constituencies
+  { scrutin: null, color: { paint: "palette", of: GROUP }, layout: { form: "columns", picks: { main: PLACE } } },
 ]
 
 const BY_GROUP = defaultColoring(FEATURES, GROUP.key) ?? assert.fail("the group colouring")
 
 function parse(search: string) {
   const params = new URLSearchParams(search)
-  return parseView(name => params.get(name), FEATURES, BY_GROUP)
+  return parseView(name => params.get(name), FEATURES, BY_GROUP, [SEAT, PLACE])
 }
 
 function written(view: View, search = ""): string {
@@ -102,7 +112,7 @@ test("a view is written with the scrutin first, the default colour and the defau
   assert.equal(written({ scrutin: null, color: { paint: "palette", of: CIVILITY }, layout: HEMICYCLE }, old), "color=deputies%2Finit.csv%3Acivility&deputy=PA1")
 })
 
-const OFFERS = panelRows({ features: FEATURES, order: [GROUP.key], reading: () => null, chosen: { number: 8427 }, votes: null, screen: "desktop" })
+const OFFERS = panelRows({ features: FEATURES, order: [GROUP.key], reading: () => null, chosen: { number: 8427 }, votes: null, screen: "desktop", positions: [SEAT, PLACE] })
 const COLOR_OFFERS = OFFERS.flatMap(row => row.color)
 const LAYOUT_OFFERS = OFFERS.flatMap(row => row.layout)
 
@@ -112,6 +122,26 @@ test("every view the panel's glyphs give survives a round trip through the link"
       for (const view of [{ scrutin: SCRUTIN, color: color.choice, layout: layout.choice }, withoutScrutin({ scrutin: SCRUTIN, color: color.choice, layout: layout.choice }, BY_GROUP)])
         assert.deepEqual(parse(`?${written(view)}`).view, view, `${String(view.scrutin)} ${choiceKey(color.choice)} × ${choiceKey(layout.choice)}`)
     }
+})
+
+test("the map is linked as its layout alone, named by no chart, read back as each deputy in their constituency", () => {
+  const map = { form: "map", picks: { main: PLACE } } as const
+  for (const [link, color] of [["layout=map", { paint: "palette", of: GROUP }], ["color=deputies%2Finit.csv%3Aage&layout=map", { paint: "gradient", of: AGE }]] as const) {
+    const { view } = parse(`?${link}`)
+    assert.deepEqual(view, { scrutin: null, color, layout: map })
+    assert.equal(written(view), link)
+  }
+  assert.deepEqual(parse("?vote=VTANR5L17V8427&layout=map").view, { scrutin: SCRUTIN, color: VOTE_COLOR, layout: map })
+  assert.equal(written(parse("?vote=VTANR5L17V8427&layout=map").view), "vote=VTANR5L17V8427&color=vote&layout=map")
+  assert.deepEqual(parse("?chart=place&layout=map").view.layout, map)
+  assert.deepEqual(parse("?chart=place").view.layout, HEMICYCLE)
+  assert.deepEqual(parse("?chart=deputies/init.csv:age&layout=map").view.layout, { form: "columns", picks: { main: AGE } })
+  assert.equal(written(parse("?layout=hemicycle").view), "")
+})
+
+test("a map link on data without the map shows the hemicycle", () => {
+  const params = new URLSearchParams("?layout=map&color=deputies/init.csv:age")
+  assert.deepEqual(parseView(name => params.get(name), FEATURES, BY_GROUP, [SEAT]).view, { scrutin: null, color: { paint: "gradient", of: AGE }, layout: HEMICYCLE })
 })
 
 test("a vote drawn in half-rings keeps its link: the form is read back from it and the same link is written", () => {

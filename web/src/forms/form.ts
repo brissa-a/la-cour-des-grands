@@ -2,6 +2,7 @@ import type { DeputyId } from "../data/deputyId.ts"
 import type { Glyph } from "../glyph/glyph.ts"
 import type { Rect } from "../preview/placement.ts"
 import type { Data, Part, Point, Room, Seat, Shape } from "../sources/shapes.ts"
+import type { MapLayout } from "./mapLayout.ts"
 
 export const DOT_RADIUS = 0.019
 
@@ -38,6 +39,7 @@ export type Lay =
 
 export type Mark =
   | { readonly kind: "room"; readonly room: Room; readonly empty: readonly Seat[]; readonly radius: number; readonly fit: Fit }
+  | { readonly kind: "map"; readonly layout: MapLayout; readonly empty: readonly Point[]; readonly textSize: number; readonly fit: Fit }
   | { readonly kind: "rule"; readonly from: Point; readonly to: Point; readonly tone: Tone }
   | { readonly kind: "tick"; readonly at: Point; readonly text: string; readonly size: number }
   | {
