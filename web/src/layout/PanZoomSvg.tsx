@@ -1,9 +1,9 @@
-import { useEffect, useRef, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react"
 import { useConfig } from "../config/useConfig.ts"
 import type { Screen } from "../forms/form.ts"
 import type { Point } from "../preview/placement.ts"
 import { glideAt, glideEnds, readWheel, retarget, type Glide, type WheelKind } from "./wheelZoom.ts"
-import { doubleClickZoom, inScreen, scaleRange, slid, STEP_MS, WHOLE_VIEW, zoomedAround, zoomedIn, type ZoomView } from "./zoom.ts"
+import { clamp, doubleClickZoom, followingRoom, scaleRange, slid, STEP_MS, WHOLE_VIEW, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
 
 const DRAG_THRESHOLD_PX = 4
 const WHEEL_END_MS = 150
@@ -17,14 +17,13 @@ export type PointerHandlers = {
   hits: (client: Point) => boolean
 }
 
-// `at` is a point of the screen; `whole` glides back to the figure as fitted.
-export type ZoomControl = { readonly by: (logFactor: number, at: Point) => void; readonly whole: (at: Point) => void }
+export type ZoomControl = { readonly by: (logFactor: number, client: Point) => void; readonly whole: (client: Point) => void }
 
-export type ZoomInput = { readonly screen: Screen; readonly control: RefObject<ZoomControl | null>; readonly onZoomed: (zoomedIn: boolean) => void }
+export type ZoomInput = { readonly screen: Screen; readonly room: ZoomRoom | null; readonly control: RefObject<ZoomControl | null>; readonly onZoomed: (zoomedIn: boolean) => void }
 
 type Props = PointerHandlers & { viewBox: string; svgRef: RefObject<SVGSVGElement | null>; zoom: ZoomInput; children: ReactNode }
 
-export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, control, onZoomed }, children, onHover, onLeave, onDown, onTap, onGesture, hits }: Props) {
+export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, control, onZoomed }, children, onHover, onLeave, onDown, onTap, onGesture, hits }: Props) {
   const groupRef = useRef<SVGGElement>(null)
   const view = useRef<ZoomView>(WHOLE_VIEW)
   const shownZoomedIn = useRef(false)
@@ -32,8 +31,9 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, control, onZoomed 
   const pointers = useRef(new Map<number, { client: Point; start: Point }>())
   const dragged = useRef(false)
   const zoom = useConfig(config => config.zoom)
-  const latest = useRef({ onGesture, onZoomed, zoom, screen })
-  latest.current = { onGesture, onZoomed, zoom, screen }
+  const latest = useRef({ onGesture, onZoomed, zoom, bounds: { screen, room } })
+  latest.current = { onGesture, onZoomed, zoom, bounds: { screen, room } }
+  const roomShown = useRef<ZoomRoom | null>(null)
 
   const toSvg = (client: Point): Point => {
     const matrix = svgRef.current?.getScreenCTM()?.inverse()
@@ -52,14 +52,15 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, control, onZoomed 
   }
 
   const zoomAround = (center: Point, factor: number) => {
-    view.current = zoomedAround(view.current, center, factor, latest.current.screen)
+    view.current = zoomedAround(view.current, center, factor, latest.current.bounds)
     apply()
   }
 
-  useEffect(() => {
-    view.current = inScreen(view.current, screen)
+  useLayoutEffect(() => {
+    view.current = followingRoom(view.current, roomShown.current, { screen, room })
+    roomShown.current = room
     apply()
-  }, [screen])
+  }, [screen, room])
 
   useEffect(() => {
     const svg = svgRef.current
@@ -96,7 +97,7 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, control, onZoomed 
       const now = performance.now()
       const previous = glide.current
       const from = previous ? glideAt(previous, now) : Math.log(view.current.scale)
-      const { least, most } = scaleRange(latest.current.screen)
+      const { least, most } = scaleRange(latest.current.bounds.screen)
       glide.current = retarget(previous, from, clamp(aim(previous?.to ?? from), Math.log(least), Math.log(most)), now, ms)
       zoomAt(at)
     }
@@ -144,8 +145,8 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, control, onZoomed 
     }
 
     control.current = {
-      by: (logFactor, at) => step(at, to => to + logFactor),
-      whole: at => step(at, () => Math.log(WHOLE_VIEW.scale)),
+      by: (logFactor, client) => step(client, to => to + logFactor),
+      whole: client => step(client, () => Math.log(WHOLE_VIEW.scale)),
     }
 
     const onGestureStart = (e: GestureEvent) => {
@@ -213,7 +214,7 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, control, onZoomed 
     glide.current = null
     const from = toSvg(before.center)
     const to = toSvg(after.center)
-    view.current = slid(view.current, { x: to.x - from.x, y: to.y - from.y }, latest.current.screen)
+    view.current = slid(view.current, { x: to.x - from.x, y: to.y - from.y }, latest.current.bounds)
     if (before.spread && after.spread) zoomAround(to, after.spread / before.spread)
     else apply()
   }
@@ -247,17 +248,14 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, control, onZoomed 
         if (!dragged.current) onTap(e)
       }}
       onDoubleClick={e => {
-        const at = { x: e.clientX, y: e.clientY }
-        if (screen !== "desktop" || hits(at)) return
+        const client = { x: e.clientX, y: e.clientY }
+        const step = doubleClickZoom(e, screen, hits(client))
+        if (step === null) return
         e.preventDefault()
-        control.current?.by(doubleClickZoom(e), at)
+        control.current?.by(step, client)
       }}
     >
       <g ref={groupRef}>{children}</g>
     </svg>
   )
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
 }

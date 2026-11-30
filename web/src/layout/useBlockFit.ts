@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useState, type RefObject } from "react"
-import { blockOnStage, sameBlock, type Block } from "./block.ts"
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { blockOnStage, heldFit, sameBlock, type Block, type Fit } from "./block.ts"
 
 type Parts = {
   readonly svg: RefObject<SVGSVGElement | null>
@@ -9,17 +9,21 @@ type Parts = {
 }
 
 // Measured after every render, like the stage frame, so that a phrase or a legend changed by the data moves the block in the same frame.
-export function useBlockFit(enabled: boolean, ratio: number, { svg, phrase, legend, controls }: Parts): Block | null {
+export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, { svg, phrase, legend, controls }: Parts): Block | null {
   const [block, setBlock] = useState<Block | null>(null)
+  const shown = useRef<Fit | null>(null)
+  const held = useRef<Fit | null>(null)
 
   const measure = useCallback(() => {
     const stage = svg.current
     const phraseElement = phrase.current
     const legendElement = legend.current
-    const fixed = controls.current ? [controls.current.getBoundingClientRect()] : []
-    const next = enabled && stage && phraseElement && legendElement ? measureBlock(stage, phraseElement, legendElement, ratio, fixed) : null
-    setBlock(previous => (sameBlock(previous, next) ? previous : next))
-  }, [enabled, ratio, svg, phrase, legend, controls])
+    const controlsElement = controls.current
+    held.current = heldFit(zoomedIn, held.current, shown.current)
+    const next = enabled && stage && phraseElement && legendElement && controlsElement ? measureFit(stage, phraseElement, legendElement, controlsElement, ratio, held.current) : null
+    shown.current = next
+    setBlock(previous => (sameBlock(previous, next?.block ?? null) ? previous : (next?.block ?? null)))
+  }, [enabled, ratio, zoomedIn, svg, phrase, legend, controls])
 
   useLayoutEffect(measure)
 
@@ -33,7 +37,7 @@ export function useBlockFit(enabled: boolean, ratio: number, { svg, phrase, lege
   return block
 }
 
-function measureBlock(svg: SVGSVGElement, phrase: HTMLElement, legend: HTMLElement, ratio: number, fixed: readonly DOMRect[]): Block | null {
+function measureFit(svg: SVGSVGElement, phrase: HTMLElement, legend: HTMLElement, controls: HTMLElement, ratio: number, held: Fit | null): Fit | null {
   const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect())
-  return blockOnStage(svg.getBoundingClientRect(), overlays, { ratio, phraseHeight: phrase.offsetHeight, legendHeight: legend.offsetHeight }, fixed)
+  return blockOnStage(svg.getBoundingClientRect(), overlays, { ratio, phraseHeight: phrase.offsetHeight, legendHeight: legend.offsetHeight }, controls.getBoundingClientRect(), held)
 }

@@ -155,16 +155,16 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const controlsRef = useRef<HTMLDivElement>(null)
   const zoomControl = useRef<ZoomControl>(null)
   const [zoomedIn, setZoomedIn] = useState(false)
-  const zoom = useMemo<ZoomInput>(() => ({ screen, control: zoomControl, onZoomed: setZoomedIn }), [screen])
   const boxed = chrome.kind === "full" && !narrow
   const { box } = assembly.background
-  const block = useBlockFit(boxed, box.width / box.height, { svg: svgRef, phrase: phraseRef, legend: legendRef, controls: controlsRef })
+  const block = useBlockFit(boxed, box.width / box.height, zoomedIn, { svg: svgRef, phrase: phraseRef, legend: legendRef, controls: controlsRef })
   const figureArea = useMemo<FigureArea>(
     () => (boxed ? { kind: "boxed", box: block?.figure ?? null } : { kind: "free", clearance: stageClearance(chrome) }),
     [boxed, block, chrome],
   )
   const framing = useStageFrame(svgRef, screen, figureArea)
   const frame = framing.kind === "fitted" ? framing.frame : null
+  const zoom = useMemo<ZoomInput>(() => ({ screen, room: frame, control: zoomControl, onZoomed: setZoomedIn }), [screen, frame])
 
   const order = useMemo(() => (settled && chosenColored ? rankThenName(chosenColored.paint, sitting) : null), [settled, chosenColored, sitting])
   const arrangement = useMemo(
@@ -305,9 +305,8 @@ export function App({ assembly, features, cache, initial, chrome, read }: Props)
   const zoomBy = (logFactor: number) => zoomControl.current?.by(logFactor, figureCenter())
 
   useEffect(() => {
-    if (!boxed) return
     const onKeyDown = (e: KeyboardEvent) => {
-      const step = keyZoom(e, e.target instanceof HTMLElement ? e.target : null)
+      const step = keyZoom(e, e.target instanceof HTMLElement ? e.target : null, figureArea.kind)
       if (step === null) return
       e.preventDefault()
       zoomBy(step)

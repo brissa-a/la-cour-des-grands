@@ -34,10 +34,53 @@ export type Block = {
   readonly legend: { readonly left: number; readonly top: number }
 }
 
-// `fixed`: what stays on the screen over the stage, like the figure's controls, in the same coordinates as the stage.
-export function blockOnStage(stage: Rect, overlays: readonly Rect[], measures: Measures, fixed: readonly Rect[]): Block | null {
-  const area = freeArea(stage, overlays, MARGIN)
-  return area && fitBlock({ area: inStage(area, stage), ...measures }, fixed.map(rect => inStage(rect, stage)))
+export type Fit = { readonly block: Block; readonly area: Rect; readonly extent: Rect }
+
+// As in the mockup, a block held while the figure is zoomed keeps its size and its place in the free area, whatever the controls do,
+// so that the drawing does not move under the pointer.
+export function blockOnStage(stage: Rect, overlays: readonly Rect[], measures: Measures, controlsOnScreen: Rect, held: Fit | null): Fit | null {
+  const free = freeArea(stage, overlays, MARGIN)
+  if (!free) return null
+  const area = inStage(free, stage)
+  if (held) return keptIn(held, area)
+  const inputs = { area, ...measures }
+  const block = fitBlock(inputs, [inStage(controlsOnScreen, stage)])
+  return { block, area, extent: extentOf(partsOf(block, inputs)) }
+}
+
+export function heldFit(zoomedIn: boolean, held: Fit | null, shown: Fit | null): Fit | null {
+  return zoomedIn ? (held ?? shown) : null
+}
+
+function keptIn({ block, area: from, extent }: Fit, area: Rect): Fit {
+  const x = kept(extent.left, extent.right, from.left, from.right, area.left, area.right)
+  const y = kept(extent.top, extent.bottom, from.top, from.bottom, area.top, area.bottom)
+  return { block: movedBy(block, x, y), area, extent: { left: extent.left + x, top: extent.top + y, right: extent.right + x, bottom: extent.bottom + y } }
+}
+
+function kept(start: number, end: number, fromStart: number, fromEnd: number, toStart: number, toEnd: number): number {
+  const size = end - start
+  const slack = fromEnd - fromStart - size
+  const share = slack === 0 ? 0.5 : (start - fromStart) / slack
+  return Math.round(toStart + (toEnd - toStart - size) * share) - start
+}
+
+function movedBy({ scale, figure, phrase, legend }: Block, x: number, y: number): Block {
+  return {
+    scale,
+    figure: { left: figure.left + x, top: figure.top + y, right: figure.right + x, bottom: figure.bottom + y },
+    phrase: { left: phrase.left + x, top: phrase.top + y, width: phrase.width },
+    legend: { left: legend.left + x, top: legend.top + y },
+  }
+}
+
+function extentOf(parts: readonly Rect[]): Rect {
+  return {
+    left: Math.min(...parts.map(part => part.left)),
+    top: Math.min(...parts.map(part => part.top)),
+    right: Math.max(...parts.map(part => part.right)),
+    bottom: Math.max(...parts.map(part => part.bottom)),
+  }
 }
 
 // The phrase, the figure and its legend are one block: the largest figure of the given ratio whose block fits the area, centred in it.

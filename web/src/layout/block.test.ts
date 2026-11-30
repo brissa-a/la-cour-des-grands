@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { blockOnStage, fitBlock, sameBlock, type Block } from "./block.ts"
+import { blockOnStage, fitBlock, heldFit, sameBlock, type Block, type Fit } from "./block.ts"
 
 const AREA = { left: 16, top: 16, right: 1044, bottom: 816 }
+const OFF_STAGE = { left: -100, top: -100, right: -90, bottom: -90 }
 
 test("in a wide area the figure takes the width left beside the 240 px legend, and the block is centred in height", () => {
   assert.deepEqual(fitBlock({ area: AREA, ratio: 1.5, phraseHeight: 76, legendHeight: 330 }, []), {
@@ -99,8 +100,8 @@ test("the block is fitted in the stage's own coordinates, clear of the overlays 
   const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
   const bottomBar = { left: 396, top: 900, right: 1424, bottom: 940 }
   const measures = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
-  assert.deepEqual(blockOnStage(stage, [bottomBar], measures, []), fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 828 }, ...measures }, []))
-  assert.equal(blockOnStage({ left: 380, top: 56, right: 412, bottom: 956 }, [], measures, []), null)
+  assert.deepEqual(blockOnStage(stage, [bottomBar], measures, OFF_STAGE, null)?.block, fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 828 }, ...measures }, []))
+  assert.equal(blockOnStage({ left: 380, top: 56, right: 412, bottom: 956 }, [], measures, OFF_STAGE, null), null)
 })
 
 const TALL = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
@@ -108,7 +109,67 @@ const TALL = { ratio: 1.5, phraseHeight: 76, legendHeight: 330 }
 test("the controls are an obstacle in the stage's own coordinates", () => {
   const stage = { left: 380, top: 56, right: 1440, bottom: 956 }
   const controls = { left: 1184, top: 700, right: 1424, bottom: 844 }
-  assert.deepEqual(blockOnStage(stage, [], TALL, [controls]), fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 884 }, ...TALL }, [{ left: 804, top: 644, right: 1044, bottom: 788 }]))
+  assert.deepEqual(blockOnStage(stage, [], TALL, controls, null)?.block, fitBlock({ area: { left: 16, top: 16, right: 1044, bottom: 884 }, ...TALL }, [{ left: 804, top: 644, right: 1044, bottom: 788 }]))
+})
+
+const WIDE_STAGE = { left: 380, top: 56, right: 1440, bottom: 876 }
+const BESIDE_SHEET = { ...WIDE_STAGE, right: 1060 }
+const LONG_LEGEND = { ratio: 1.5, phraseHeight: 76, legendHeight: 420 }
+const CONTROLS = { left: 1184, top: 636, right: 1424, bottom: 764 }
+const CONTROLS_ZOOMED = { ...CONTROLS, top: 596 }
+
+function fitted(stage: typeof WIDE_STAGE, controls: typeof CONTROLS, held: Fit | null): Fit {
+  const fit = blockOnStage(stage, [], LONG_LEGEND, controls, held)
+  assert.ok(fit)
+  return fit
+}
+
+function share(start: number, end: number, areaStart: number, areaEnd: number): number {
+  return (start - areaStart) / (areaEnd - areaStart - (end - start))
+}
+
+test("while the figure is zoomed the block stays where it was, though the controls grow by Vue entière", () => {
+  const before = fitted(WIDE_STAGE, CONTROLS, null)
+  assert.notDeepEqual(fitted(WIDE_STAGE, CONTROLS_ZOOMED, null).block, before.block)
+  assert.deepEqual(fitted(WIDE_STAGE, CONTROLS_ZOOMED, before), before)
+})
+
+test("a block held while zoomed keeps its size and its share of the free area's slack when the area changes", () => {
+  const before = fitted(WIDE_STAGE, CONTROLS, null)
+  const taller = { ...WIDE_STAGE, bottom: 1076 }
+  assert.deepEqual(before.extent, { left: 16, top: 63, right: 1044, bottom: 663 })
+  assert.equal(share(63, 663, before.area.top, before.area.bottom), 0.25)
+  const after = fitted(taller, CONTROLS_ZOOMED, before)
+  const down = 16 + Math.round((after.area.bottom - after.area.top - 600) * 0.25) - 63
+  assert.deepEqual(after.block, {
+    scale: before.block.scale,
+    figure: { ...before.block.figure, top: before.block.figure.top + down, bottom: before.block.figure.bottom + down },
+    phrase: { ...before.block.phrase, top: before.block.phrase.top + down },
+    legend: { ...before.block.legend, top: before.block.legend.top + down },
+  })
+  assert.deepEqual(after.extent, { ...before.extent, top: 63 + down, bottom: 663 + down })
+  assert.deepEqual(fitted(taller, CONTROLS_ZOOMED, after), after)
+  assert.equal(down, 50)
+})
+
+test("a held block as wide as its area stays centred on the area left beside an opened sheet", () => {
+  const before = fitted(WIDE_STAGE, CONTROLS, null)
+  assert.equal(before.extent.right - before.extent.left, before.area.right - before.area.left)
+  const after = fitted(BESIDE_SHEET, CONTROLS_ZOOMED, before)
+  assert.equal(after.extent.left - after.area.left, after.area.right - after.extent.right)
+  assert.equal(after.block.figure.left - before.block.figure.left, after.extent.left - before.extent.left)
+  assert.equal(after.block.legend.left - before.block.legend.left, after.extent.left - before.extent.left)
+  assert.equal(after.block.phrase.left - before.block.phrase.left, after.extent.left - before.extent.left)
+  assert.equal(after.block.figure.right - before.block.figure.right, after.extent.left - before.extent.left)
+  assert.deepEqual([after.block.figure.top, after.block.legend.top, after.block.phrase.top], [before.block.figure.top, before.block.legend.top, before.block.phrase.top])
+})
+
+test("a block is held from the first measure once zoomed until the figure is whole again", () => {
+  const shown = fitted(WIDE_STAGE, CONTROLS, null)
+  const earlier = fitted(BESIDE_SHEET, CONTROLS, null)
+  assert.equal(heldFit(true, null, shown), shown)
+  assert.equal(heldFit(true, earlier, shown), earlier)
+  assert.equal(heldFit(false, earlier, shown), null)
 })
 
 test("a block clear of the obstacles stays centred", () => {
