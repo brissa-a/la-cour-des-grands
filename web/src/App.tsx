@@ -69,7 +69,7 @@ import { seatsOf } from "./sources/seats.ts"
 import { sourceKey, type Places, type Positional } from "./sources/shapes.ts"
 import { createAtlasCache } from "./sources/atlas.ts"
 import { useAtlas } from "./sources/useAtlas.ts"
-import { featuresOf, useFeatureValues } from "./sources/useFeatureValues.ts"
+import { featuresOf, loadMissing, useFeatureValues } from "./sources/useFeatureValues.ts"
 import type { FeatureCache } from "./sources/values.ts"
 import { DEFAULT_COLOR_FEATURE, PANEL_ORDER, partNoun } from "./sources/views.ts"
 import type { Param } from "./param.ts"
@@ -129,6 +129,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const colorValues = useFeatureValues(cache, featuresOf([view.color.of]))
   const fallbackValues = useFeatureValues(cache, featuresOf([fallbackColor.of]))
   const layoutValues = useFeatureValues(cache, featuresOf(picksOf(view.layout)))
+  useEffect(() => (chrome.kind === "full" ? loadMissing(cache, features, () => undefined) : undefined), [cache, features, chrome])
   const chosenColored = useMemo(
     () => colorWith(view.color, source => readingOf(source, { drawn, values: colorValues, vote, seats, places })),
     [view.color, drawn, colorValues, vote, seats, places],

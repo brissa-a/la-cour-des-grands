@@ -44,14 +44,8 @@ export function createFeatureStore(initRows: InitRows, read: ReadText) {
   ])
   const tables = new Map<string, Promise<ValueRow[]>>()
 
-  const fileRows = (file: string) => {
-    let rows = files.get(file)
-    if (!rows) {
-      rows = loadCsv(read, file, ["deputy_id"]).then(r => new Map(r.map(row => [deputyId(row.deputy_id), row])))
-      files.set(file, rows)
-    }
-    return rows
-  }
+  const fileRows = (file: string) =>
+    keptUnlessFailed(files, file, () => loadCsv(read, file, ["deputy_id"]).then(r => new Map(r.map(row => [deputyId(row.deputy_id), row]))))
 
   return {
     async values(feature: ColorableFeature): Promise<ReadonlyMap<DeputyId, string>> {
@@ -65,21 +59,27 @@ export function createFeatureStore(initRows: InitRows, read: ReadText) {
     },
 
     valuesTable(path: string): Promise<ValueRow[]> {
-      let table = tables.get(path)
-      if (!table) {
-        table = loadCsv(read, path, ["value", "label_fr"]).then(rows =>
+      return keptUnlessFailed(tables, path, () =>
+        loadCsv(read, path, ["value", "label_fr"]).then(rows =>
           rows.map((row: Row<"value" | "label_fr"> & Partial<Row<"short_fr" | "color">>) => ({
             value: row.value,
             label: row.label_fr,
             short: row.short_fr || undefined,
             color: row.color || undefined,
           })),
-        )
-        tables.set(path, table)
-      }
-      return table
+        ),
+      )
     },
   }
 }
 
 export type FeatureStore = ReturnType<typeof createFeatureStore>
+
+function keptUnlessFailed<T>(kept: Map<string, Promise<T>>, key: string, load: () => Promise<NoInfer<T>>): Promise<T> {
+  const known = kept.get(key)
+  if (known) return known
+  const loading = load()
+  kept.set(key, loading)
+  loading.catch(() => kept.delete(key))
+  return loading
+}
