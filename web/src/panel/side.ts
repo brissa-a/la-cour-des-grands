@@ -26,6 +26,13 @@ export function unfolded({ sheetOpen, crowded }: Room): SideChange {
   return { side: "open", closesSheet: sheetOpen && crowded }
 }
 
+export type VotesAsked = { readonly kind: "bottom sheet"; readonly closesSheet: boolean } | { readonly kind: "panel"; readonly change: SideChange }
+
+// On the phone the deputy sheet hides the bottom sheet whole, so the votes asked for can only show once it is closed.
+export function votesAsked(phone: boolean, room: Room): VotesAsked {
+  return phone ? { kind: "bottom sheet", closesSheet: room.sheetOpen } : { kind: "panel", change: unfolded(room) }
+}
+
 export function toggled(side: Side, room: Room): SideChange {
   return side === "open" ? { side: "folded", closesSheet: false } : unfolded(room)
 }

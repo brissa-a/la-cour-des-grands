@@ -5,6 +5,7 @@ import type { Direction } from "../preview/neighbours.ts"
 import type { PreviewStore } from "../preview/previewStore.ts"
 import { Reader } from "../preview/Reader.tsx"
 import { usePreview } from "../preview/usePreview.ts"
+import { readerOf } from "./bottomSheet.ts"
 
 type Props = {
   sheet: ReactNode
@@ -19,7 +20,8 @@ type Props = {
 // The sheet stays mounted under the reader, so that its search and the votes found in this visit outlive a look at a deputy.
 export function PhoneBottom({ sheet, sheetUp, store, people, readerLine, onOpen, onStep }: Props) {
   const { card } = usePreview(store)
-  const deputy = card?.visible === true && !sheetUp ? people.get(card.id) : undefined
+  const reader = readerOf(card, sheetUp)
+  const deputy = reader === null ? undefined : people.get(reader)
   return (
     <div className="phone-bottom">
       <div className="phone-sheet-slot" hidden={deputy !== undefined}>

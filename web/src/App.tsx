@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FocusEvent } from "react"
 import { AddressBlock } from "./address/AddressBlock.tsx"
 import type { Located } from "./address/lookup.ts"
 import { createLookupSources } from "./address/sources.ts"
@@ -33,15 +33,16 @@ import { useMediaQuery } from "./layout/useMediaQuery.ts"
 import { keyZoom, zoomRoom } from "./layout/zoom.ts"
 import type { Paint } from "./paint/paint.ts"
 import { colorWith, type Colored } from "./paint/registry.ts"
-import { flagSettings, isSettingsShortcut, settingsFlagged, type FlagStorage } from "./config/access.ts"
+import { flagSettings, isSettingsShortcut, settingsAsked, settingsFlagged, type FlagStorage } from "./config/access.ts"
 import { ConfigButton, ConfigPanel } from "./config/ConfigPanel.tsx"
 import { useConfig } from "./config/useConfig.ts"
+import { escapeAction, raisedAfter, type EscapeContext } from "./panel/bottomSheet.ts"
 import { PhoneBottom } from "./panel/PhoneBottom.tsx"
 import { PhoneSheet } from "./panel/PhoneSheet.tsx"
 import { phraseOf, phraseText } from "./panel/phrase.ts"
 import { PhraseBar } from "./panel/PhraseBar.tsx"
 import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
-import { besideSheet, CROWDED, toggled, unfolded, type Side, type SideChange } from "./panel/side.ts"
+import { besideSheet, CROWDED, toggled, votesAsked, type Side, type SideChange } from "./panel/side.ts"
 import { VotesPanel } from "./panel/VotesPanel.tsx"
 import { chosenVote, cleared, initialState, opted, pendingIntent, picked, type ViewState } from "./panel/viewState.ts"
 import { askNote, voteBoxOf } from "./panel/voteBox.ts"
@@ -159,7 +160,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const photos = useMemo(() => (showPhotos ? sitting.deputies.flatMap(deputy => (deputy.photo ? [deputy.photo] : [])) : NO_PHOTOS), [showPhotos, sitting])
   const [officialPages, setOfficialPages] = useState<ReadonlyMap<DeputyId, string>>(new Map())
   const [configOpen, setConfigOpen] = useState(false)
-  const [settingsShown, setSettingsShown] = useState(() => settingsFlagged(browserStorage()))
+  const [settingsShown, setSettingsShown] = useState(() => (settingsAsked(location.hash) ? flagSettings(browserStorage(), true) : settingsFlagged(browserStorage())))
   const lookupSources = useMemo(() => createLookupSources(assembly.catalog, read), [assembly, read])
   const communes = useCallback(() => loadCommunes(read), [read])
   const [addressContext, setAddressContext] = useState<Located | null>(null)
@@ -172,7 +173,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const room = { sheetOpen, crowded }
   const [side, setSide] = useState<Side>(() => besideSheet("open", room))
   const [voteAsk, setVoteAsk] = useState(0)
-  const [sheetUp, setSheetUp] = useState(false)
+  const [sheetUp, moveSheet] = useReducer(raisedAfter, false)
   const svgRef = useRef<SVGSVGElement>(null)
   const phraseRef = useRef<HTMLDivElement>(null)
   const legendRef = useRef<HTMLDivElement>(null)
@@ -239,8 +240,8 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   useEffect(() => setSide(current => besideSheet(current, { sheetOpen, crowded })), [sheetOpen, crowded])
 
   useEffect(() => {
-    if (sheetOpen || !phone) setSheetUp(false)
-  }, [sheetOpen, phone])
+    if (sheetOpen) moveSheet("deputy")
+  }, [sheetOpen])
 
   const update = (next: ViewState) => {
     setVoteMissing(false)
@@ -286,19 +287,21 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     setSelected(null)
   }
 
+  // history.back() closes the sheet only at popstate; until then the unfolded panel and the sheet would squeeze the figure together, and on the phone the sheet would hide the bottom sheet.
+  const closeNow = () => {
+    close()
+    setSelected(null)
+  }
+
   const pickVote = (vote: Vote) => {
     update(picked(panel, vote.id))
-    setSheetUp(false)
+    moveSheet("vote picked")
   }
 
   const clearVote = () => update(cleared(panel))
 
   const changeSide = ({ side, closesSheet }: SideChange) => {
-    if (closesSheet) {
-      close()
-      // history.back() closes the sheet only at popstate; until then the unfolded panel and the sheet would squeeze the figure together.
-      setSelected(null)
-    }
+    if (closesSheet) closeNow()
     setSide(side)
   }
 
@@ -308,8 +311,15 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     const { state, asksVote } = opted(panel, offer)
     update(state)
     if (!asksVote) return
-    if (phone) setSheetUp(true)
-    else changeSide(unfolded(room))
+    const asked = votesAsked(phone, room)
+    switch (asked.kind) {
+      case "bottom sheet":
+        if (asked.closesSheet) closeNow()
+        moveSheet("vote asked")
+        break
+      case "panel":
+        changeSide(asked.change)
+    }
     setVoteAsk(ask => ask + 1)
   }
 
@@ -377,10 +387,24 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return
-      if (e.target instanceof HTMLInputElement && e.target.type === "search") return
-      if (sheetUp) setSheetUp(false)
-      else if (!phone && cardShown(preview.get().card, selected)) preview.dismiss()
-      else close()
+      const search = e.target instanceof HTMLInputElement && e.target.type === "search" ? e.target : null
+      const inSearch = search === null ? null : search.value === "" ? "empty" : "typed"
+      const context: EscapeContext = phone ? { screen: "phone", raised: sheetUp, inSearch } : { screen: "computer", cardShown: cardShown(preview.get().card, selected), inSearch }
+      switch (escapeAction(context)) {
+        case "lower sheet":
+          // Left in the search, the focus would keep a tap on it from raising the sheet again.
+          search?.blur()
+          moveSheet("escape")
+          break
+        case "dismiss card":
+          preview.dismiss()
+          break
+        case "close deputy":
+          close()
+          break
+        case "none":
+          break
+      }
     }
     addEventListener("keydown", onKeyDown)
     return () => removeEventListener("keydown", onKeyDown)
@@ -388,7 +412,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
 
   const onTap = (hit: Hit | null, pointerType: string) => {
     const { card } = preview.get()
-    if (phone) setSheetUp(false)
+    if (phone) moveSheet("figure")
     const outcome = phone ? phoneTap(hit, card, selected) : wideTap(hit, pointerType, cardShown(card, selected) ? card : null)
     switch (outcome.kind) {
       case "open":
@@ -488,7 +512,6 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
         view={voteView}
         undrawn={pastSitting ? undrawnNotes(pastSitting.unplaced) : []}
         legend={colorsVote}
-        docked={false}
         store={preview}
         selected={selected}
         onHover={hoverPosition}
@@ -669,10 +692,10 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
               box={chosenBox}
               asking={askNote(pending)}
               ask={voteAsk}
-              search={search({ kind: "phone" })}
+              search={search({ kind: "phone", figure: { drawn: id => sitting.byId.has(id), onSee: () => moveSheet("figure") } })}
               share={<ShareButton target={shareTarget} />}
               footer={footer}
-              onUp={setSheetUp}
+              onMove={moveSheet}
               onPick={pickVote}
               onDrop={clearVote}
               onRetry={retryVote}

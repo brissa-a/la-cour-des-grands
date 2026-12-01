@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { besideSheet, CROWDED, figureRoom, toggled, unfolded } from "./side.ts"
+import { besideSheet, CROWDED, figureRoom, toggled, unfolded, votesAsked } from "./side.ts"
 
 const crowdedSheet = { sheetOpen: true, crowded: true }
 const roomySheet = { sheetOpen: true, crowded: false }
@@ -36,4 +36,16 @@ test("the fold button folds an open panel, beside the sheet or not, and unfolds 
   assert.deepEqual(toggled("folded", crowdedSheet), { side: "open", closesSheet: true })
   assert.deepEqual(toggled("yielded", crowdedSheet), { side: "open", closesSheet: true })
   assert.deepEqual(toggled("folded", roomySheet), { side: "open", closesSheet: false })
+})
+
+test("a vote asked on the phone shows in the bottom sheet, closing any deputy sheet over it, crowded or not", () => {
+  assert.deepEqual(votesAsked(true, crowdedSheet), { kind: "bottom sheet", closesSheet: true })
+  assert.deepEqual(votesAsked(true, roomySheet), { kind: "bottom sheet", closesSheet: true })
+  assert.deepEqual(votesAsked(true, crowdedAlone), { kind: "bottom sheet", closesSheet: false })
+  assert.deepEqual(votesAsked(true, roomyAlone), { kind: "bottom sheet", closesSheet: false })
+})
+
+test("a vote asked on the computer unfolds the votes panel, closing the deputy sheet only where the two would not fit", () => {
+  assert.deepEqual(votesAsked(false, crowdedSheet), { kind: "panel", change: { side: "open", closesSheet: true } })
+  assert.deepEqual(votesAsked(false, roomySheet), { kind: "panel", change: { side: "open", closesSheet: false } })
 })

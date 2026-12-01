@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { flagSettings, isSettingsShortcut, settingsFlagged } from "./access.ts"
+import { flagSettings, isSettingsShortcut, settingsAsked, settingsFlagged } from "./access.ts"
 
 function memoryStorage() {
   const values = new Map<string, string>()
@@ -56,4 +56,12 @@ test("Alt+Shift+R, read by the key's place, is the shortcut, and no other combin
   assert.equal(isSettingsShortcut({ ...press, ctrlKey: true }), false)
   assert.equal(isSettingsShortcut({ ...press, metaKey: true }), false)
   assert.equal(isSettingsShortcut({ ...press, repeat: true }), false)
+})
+
+test("only the address's own #reglages fragment asks for the settings, where a phone has no keyboard for the shortcut", () => {
+  assert.equal(settingsAsked("#reglages"), true)
+  assert.equal(settingsAsked(""), false)
+  assert.equal(settingsAsked("#"), false)
+  assert.equal(settingsAsked("#reglages-x"), false)
+  assert.equal(settingsAsked("#Reglages"), false)
 })

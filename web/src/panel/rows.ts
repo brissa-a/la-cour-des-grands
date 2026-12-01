@@ -3,17 +3,13 @@ import { FORMS, layoutsOf, picksOf, type FormName, type LayoutChoice } from "../
 import type { Glyph } from "../glyph/glyph.ts"
 import { coloringsOf, PAINTS, type ColorChoice } from "../paint/registry.ts"
 import { numberFormat } from "../profile/format.ts"
-import { MISSING, sourceKey, VOTE, type Data, type Numbers, type Part, type Positional, type Reading, type Shape, type Source, type VoteSource } from "../sources/shapes.ts"
+import { MISSING, sourceKey, VOTE, type Data, type Numbers, type Part, type Positional, type Reading, type Source, type VoteSource } from "../sources/shapes.ts"
 import { partNoun } from "../sources/views.ts"
-import { mainOf, type View } from "../view/view.ts"
+import type { View } from "../view/view.ts"
 import type { ReadVote } from "../votes/sources.ts"
 import type { VoteId } from "../votes/voteId.ts"
 
 export type Channel = "color" | "layout"
-
-export const CHANNELS: readonly Channel[] = ["color", "layout"]
-
-const WAITS_FOR_SCRUTIN = "Choisissez d'abord un scrutin"
 
 type OfferBase = { readonly label: string; readonly glyph: Glyph }
 
@@ -49,10 +45,6 @@ export type RowInputs = {
 }
 
 const LISTED_PARTS = 3
-
-const ELIDED = /^[aeiouyàâäéèêëîïôöùûüÿæœ]/iu
-
-const CHANNEL_WORDS: Readonly<Record<Channel, string>> = { color: "couleur", layout: "disposition" }
 
 export function panelRows({ features, order, reading, chosen, votes, positions }: RowInputs): Row[] {
   const listed = order.flatMap(key => features.filter(feature => feature.key === key))
@@ -104,32 +96,10 @@ export function chosenOf(vote: VoteId | null, read: ReadVote | null): ChosenVote
   return { number: read !== null && read.vote.id === vote ? read.vote.number : null }
 }
 
-export function greyedReason(row: Row): string | null {
-  switch (row.kind) {
-    case "feature":
-      return null
-    case "vote":
-      return row.chosen === null ? WAITS_FOR_SCRUTIN : null
-  }
-}
-
-export function rowSubject(row: Row): string {
-  return row.kind === "vote" ? subjectOf(VOTE, row.chosen) : row.name
-}
-
 const LAYOUT_PHRASES: { readonly [F in FormName]: string } = { hemicycle: "en hémicycle", columns: "en colonnes", halfRings: "en demi-anneaux", map: "sur la carte" }
 
 export function layoutPhrase(form: FormName): string {
   return LAYOUT_PHRASES[form]
-}
-
-export function offerLabel(row: Row, offer: Offer): string {
-  switch (offer.channel) {
-    case "color":
-      return `${rowSubject(row)} en couleur · ${offer.label}`
-    case "layout":
-      return `${rowSubject(row)} ${layoutPhrase(offer.choice.form)}`
-  }
 }
 
 export function rowKey(source: Source): RowKey {
@@ -145,61 +115,6 @@ export function choiceKey(choice: ColorChoice | LayoutChoice): ChoiceKey {
 
 export function pressed(view: View, offer: Offer): boolean {
   return choiceKey(offer.choice) === choiceKey(view[offer.channel])
-}
-
-export function holds(view: View, row: Row): Channel[] {
-  return CHANNELS.filter(channel => rowKey(mainOf(view[channel])) === row.key)
-}
-
-export function unfoldedRow(view: View): RowKey {
-  return rowKey(view.layout.picks.main)
-}
-
-export function replaces(view: View, offer: Offer, chosen: ChosenVote | null): string | null {
-  const holder = mainOf(view[offer.channel])
-  if (rowKey(holder) === rowKey(mainOf(offer.choice))) return null
-  return `Remplace ${subjectOf(holder, chosen)} en ${CHANNEL_WORDS[offer.channel]}`
-}
-
-export function rowTip(view: View, row: Row, offer: Offer, chosen: ChosenVote | null): string | null {
-  return greyedReason(row) ?? replaces(view, offer, chosen)
-}
-
-export function rowHint(view: View, row: Row, reading: (source: Source) => Reading | null): string | null {
-  if (unfoldedRow(view) !== row.key) return null
-  return layoutHint(view.layout, reading(view.layout.picks.main))
-}
-
-export function layoutHint(choice: LayoutChoice, reading: Reading | null): string | null {
-  if (reading === null) return null
-  const data: Partial<Data> = reading.data
-  const shapes: readonly Shape[] = FORMS[choice.form].slots.main
-  for (const shape of shapes) {
-    const hint = hintOf(shape, data)
-    if (hint !== undefined) return hint
-  }
-  return null
-}
-
-const HINTS: { readonly [S in Shape]: (input: Data[S]) => string | null } = {
-  nominal: ({ parts }) => fromTo(parts),
-  ordinal: ({ parts }) => fromTo(parts),
-  turnout: ({ present }) => fromTo(present),
-  numbers: () => null,
-  seats: () => "Chaque député à sa place",
-  places: () => "Chaque député dans sa circonscription",
-}
-
-function hintOf<S extends Shape>(shape: S, data: Partial<Pick<Data, S>>): string | null | undefined {
-  const input = data[shape]
-  return input === undefined ? undefined : HINTS[shape](input)
-}
-
-function fromTo(parts: readonly Part[]): string | null {
-  const [first, ...rest] = parts.filter(part => part.key !== MISSING)
-  if (first === undefined) return null
-  const last = rest.at(-1)
-  return last === undefined ? first.label : `${ELIDED.test(first.label) ? "d'" : "de "}${first.label} à ${last.label}`
 }
 
 function colorOffers(source: Source): ColorOffer[] {

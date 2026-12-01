@@ -1,7 +1,11 @@
+import type { DeputyId } from "../data/deputyId.ts"
+
 // On the computer the search floats at the stage's top right, and joins the deputy sheet, as its head, while one is open; on the phone it heads the bottom sheet.
 export type OpenSheet = { readonly name: string; readonly onClose: () => void }
 
-export type SearchPlace = { readonly kind: "phone" } | { readonly kind: "floating"; readonly sheet: OpenSheet | null }
+export type FigureLink = { readonly drawn: (id: DeputyId) => boolean; readonly onSee: () => void }
+
+export type SearchPlace = { readonly kind: "phone"; readonly figure: FigureLink } | { readonly kind: "floating"; readonly sheet: OpenSheet | null }
 
 export type FieldButton = { readonly kind: "clear" } | { readonly kind: "close"; readonly label: string; readonly onClose: () => void } | null
 
@@ -32,4 +36,14 @@ export function fieldButton(place: SearchPlace, query: string): FieldButton {
 // Joined to the sheet, the search stands beside the stage, so the block and the open menus need not keep clear of it.
 export function aboveStage(place: SearchPlace): boolean {
   return place.kind === "floating" && !place.sheet
+}
+
+export type SeeOnFigure = { readonly label: string; readonly onSee: () => void }
+
+// From the mockup (v16): on the phone the raised sheet hides the deputies the search lights, so it offers to go down and show those drawn.
+export function seeOnFigure(place: SearchPlace, lit: readonly DeputyId[]): SeeOnFigure | null {
+  if (place.kind === "floating") return null
+  const count = lit.filter(place.figure.drawn).length
+  if (count === 0) return null
+  return { label: count === 1 ? "Voir ce député sur la figure ↑" : `Voir les ${count} sur la figure ↑`, onSee: place.figure.onSee }
 }

@@ -29,3 +29,8 @@ export function flagSettings(storage: FlagStorage, shown: boolean): boolean {
 export function isSettingsShortcut({ code, altKey, shiftKey, ctrlKey, metaKey, repeat }: KeyPress): boolean {
   return code === "KeyR" && altKey && shiftKey && !ctrlKey && !metaKey && !repeat
 }
+
+// A phone has no keyboard for the shortcut: there the address's #reglages flags the browser, a fragment outliving the server's redirects.
+export function settingsAsked(hash: string): boolean {
+  return hash === "#reglages"
+}

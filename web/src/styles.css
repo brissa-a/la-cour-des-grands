@@ -451,24 +451,11 @@ button.side-legend-row:hover, button.side-legend-row[aria-pressed="true"] { back
 
 .vote-status { width: auto; color: var(--muted); }
 
-.vote-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0; color: var(--muted); }
-
 .vote-outcome { font-weight: 500; color: var(--fg); }
 
 .vote-outcome.adopted { color: #56d1a3; }
 
 .vote-outcome.rejected { color: #f08a6c; }
-
-.vote-title {
-  display: -webkit-box;
-  margin: 4px 0 6px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 19px;
-}
 
 .vote-counts { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 0 0 0 -5px; padding: 0; list-style: none; }
 
@@ -1243,14 +1230,6 @@ mark { background: none; color: var(--accent); font-weight: 700; }
 
 .vote-clear:hover { background: var(--line); color: var(--fg); }
 
-.vote-header.docked { width: auto; padding: 8px 0 0; border-top: 1px solid rgba(239, 232, 218, 0.14); border-radius: 0; font-size: 12px; }
-
-.vote-header.docked .vote-meta time { font-size: 13px; font-weight: 500; color: var(--fg); }
-
-.vote-header.docked .vote-title { margin: 4px 0; font-size: 13px; line-height: 18px; -webkit-line-clamp: 3; color: #d9d9d9; }
-
-.vote-header.docked .vote-link { display: block; margin-top: 4px; }
-
 .votes-panel {
   position: fixed;
   z-index: 35;
@@ -1607,7 +1586,7 @@ a.vote-slot-link { color: var(--accent); }
 
 .share-icon { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-.phone-bottom { position: relative; z-index: 25; flex: none; height: calc(112px + env(safe-area-inset-bottom)); }
+.phone-bottom { position: relative; z-index: 25; flex: none; height: calc(101px + env(safe-area-inset-bottom)); }
 
 .phone-sheet {
   position: absolute;
@@ -1633,7 +1612,7 @@ a.vote-slot-link { color: var(--accent); }
 
 .phone-sheet-handle-row { display: flex; align-items: center; gap: 4px; }
 
-.phone-sheet-handle { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 52px; padding: 8px 0 4px; border: 0; background: none; color: #d6d6d6; font: inherit; font-size: 14px; cursor: pointer; }
+.phone-sheet-handle { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 44px; padding: 6px 0 2px; border: 0; background: none; color: #d6d6d6; font: inherit; font-size: 14px; cursor: pointer; }
 
 .phone-sheet-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1660,6 +1639,12 @@ a.vote-slot-link { color: var(--accent); }
 .search.in-sheet .search-field .icon-button { margin-right: -10px; color: var(--muted); }
 
 .search.in-sheet .search-results { margin: 0 -16px; padding: 6px 0 8px; overflow: visible; }
+
+.search-see-figure { display: block; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+
+.search-see-figure:hover { color: var(--cream); }
+
+.search-see-figure:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .reader {
   position: absolute;
@@ -1730,7 +1715,7 @@ a.vote-slot-link { color: var(--accent); }
 
   .figure-controls { position: static; flex: none; flex-direction: row; align-items: center; gap: 12px; width: auto; padding: 4px 16px; }
 
-  .figure-help { flex: 1; min-width: 0; margin: 0; padding: 0; background: none; font-size: 14px; line-height: 18px; }
+  .figure-help { flex: 1; min-width: 0; margin: 0; padding: 0; background: none; font-size: 13px; line-height: 16px; }
 
   .zoom-controls { margin-left: auto; align-items: center; }
 
@@ -1745,6 +1730,8 @@ a.vote-slot-link { color: var(--accent); }
   .pan-zoom { flex: 1; min-height: 0; }
 
   .stage-bottom { position: static; padding: 0 16px 8px; }
+
+  .stage-bottom .vote-header.panel { width: 100%; padding: 0; background: none; box-shadow: none; }
 
   .legend { font-size: 12px; }
 
@@ -1768,6 +1755,11 @@ a.vote-slot-link { color: var(--accent); }
   .portrait-photo { width: 104px; height: 104px; }
 
   .copy-field { height: 44px; font-size: 16px; }
+}
+
+/* On the narrowest phones the figure would otherwise draw smaller than on the site before the bottom sheet. */
+@media (max-width: 359px) {
+  .phone-phrase .phrase { line-height: 40px; }
 }
 
 :is([data-chrome="clean"], [data-chrome="capture"]) .app { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 0; }

@@ -13,7 +13,7 @@ import { searchVotes, type VoteFinder, type VoteMatch } from "../votes/voteSearc
 import type { Vote } from "../votes/votes.ts"
 import { addCommunes, createDeputySearch, type DeputyMatch, type DeputyResult } from "./deputySearch.ts"
 import { Highlight } from "./Highlight.tsx"
-import { aboveStage, fieldButton, placeholderOf, resultsShown, searchesVotes, searchLabel, type SearchPlace } from "./place.ts"
+import { aboveStage, fieldButton, placeholderOf, resultsShown, searchesVotes, searchLabel, seeOnFigure, type SearchPlace } from "./place.ts"
 import { votesFirst } from "./sections.ts"
 import { VoteResult } from "./VoteResult.tsx"
 
@@ -73,12 +73,11 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
   }, [query, index, communesState, votes, withVotes])
 
   const imprecise = pick?.outcome?.kind === "imprecise" ? pick.outcome : null
-  useEffect(() => {
-    const highlighted = imprecise
-      ? imprecise.candidates.flatMap(c => assembly.byConstituency.get(c)?.id ?? [])
-      : results.map(r => r.ref)
-    onResults(new Set(highlighted))
-  }, [results, imprecise, assembly, onResults])
+  const lit = useMemo(
+    () => (imprecise ? imprecise.candidates.flatMap(c => assembly.byConstituency.get(c)?.id ?? []) : results.map(r => r.ref)),
+    [results, imprecise, assembly],
+  )
+  useEffect(() => onResults(new Set(lit)), [lit, onResults])
 
   useEffect(() => () => onResults(new Set()), [onResults])
 
@@ -185,6 +184,13 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
   const floating = place.kind === "floating"
   const button = fieldButton(place, query)
   const shown = resultsShown(open, query)
+  const figureLink = seeOnFigure(place, lit)
+  const seeFigure = (onSee: () => void) => {
+    setOpen(false)
+    input.current?.blur()
+    onHalo(null)
+    onSee()
+  }
   const classes = [floating ? "search floating" : "search in-sheet", floating && place.sheet && "joined", shown && "open"].filter(Boolean).join(" ")
 
   return (
@@ -222,6 +228,11 @@ export function Search({ assembly, loadCommunes, findVotes, lookupSources, onHal
       </div>
       {shown && (
         <div className="search-results">
+          {figureLink && (
+            <button type="button" className="search-see-figure" onClick={() => seeFigure(figureLink.onSee)}>
+              {figureLink.label}
+            </button>
+          )}
           {communesState === "loading" && <p className="search-status">Chargement des communes…</p>}
           {communesState === "failed" && <p className="search-status">Communes indisponibles.</p>}
           {searched && votes.status === "loading" && <p className="search-status">Chargement des scrutins…</p>}
