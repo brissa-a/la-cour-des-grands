@@ -4,14 +4,14 @@ import { test } from "node:test"
 import type { CategoryFeature, ColorableFeature } from "../data/features.ts"
 import { PANEL_ORDER } from "../sources/views.ts"
 import { VOTE_COLOR, type View } from "../view/view.ts"
-import { AGE, AGE_COLOR, CIVILITY, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
+import { AGE, AGE_COLOR, CIVILITY, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
 import { phraseOf, phraseText, type FixedWord, type MenuWord, type Phrase, type PhraseOption, type PhraseVote } from "./phrase.ts"
-import { panelRows, type Row } from "./rows.ts"
+import { offerRows, type Row } from "./rows.ts"
 import type { Intent } from "./viewState.ts"
 
 const REGION: CategoryFeature = { ...CIVILITY, key: "deputies/init.csv:region", title: "Région" }
 
-const rowsOf = (features: readonly ColorableFeature[]) => panelRows({ features, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, positions: [SEAT] })
+const rowsOf = (features: readonly ColorableFeature[]) => offerRows({ features, order: PANEL_ORDER, positions: [SEAT] })
 
 const ROWS = rowsOf([...FEATURES, REGION])
 
@@ -92,7 +92,7 @@ test("ranked by the regions, the half circle falls to the colour's source, else 
 })
 
 test("where the data has the map, the layout menu ends with it, and on the map each deputy is fixed in their constituency", () => {
-  const rows = panelRows({ features: FEATURES, order: PANEL_ORDER, reading: readerOf([]), chosen: null, votes: null, positions: [SEAT, PLACE] })
+  const rows = offerRows({ features: FEATURES, order: PANEL_ORDER, positions: [SEAT, PLACE] })
   const map = { form: "map", picks: { main: PLACE } } as const
   const atRest = phrase(DEFAULT_VIEW, null, null, rows)
   assert.deepEqual(listed(atRest.layout).map(([label]) => label), ["dans l'hémicycle", "en colonnes", "en demi-cercle", "sur la carte"])
@@ -107,7 +107,7 @@ test("where the data has the map, the layout menu ends with it, and on the map e
 })
 
 test("a form that no source can take is left out of the layout menu", () => {
-  const noVoteRow = REGION_ONLY.filter(row => row.kind !== "vote")
+  const noVoteRow = REGION_ONLY.filter(row => row.source.kind !== "vote")
   assert.deepEqual(listed(phrase(DEFAULT_VIEW, null, null, noVoteRow).layout).map(([label]) => label), ["dans l'hémicycle", "en colonnes"])
 })
 
@@ -135,7 +135,7 @@ test("the rank menu offers every source in the form shown, and greys those the f
   const byAge = phrase({ scrutin: null, color: GROUP_COLOR, layout: { form: "halfRings", picks: { main: AGE } } })
   assert.deepEqual(said(byAge), ["en demi-cercle", "âge", "leur groupe"])
   assert.deepEqual(listed(byAge.rank).map(([label, checked]) => [label, checked]), [["groupe", false], ["âge", true], ["civilité", false], ["région", false], ["leur vote", false]])
-  const withoutRings = ROWS.map(row => ({ ...row, layout: row.layout.filter(offer => offer.choice.form !== "halfRings" || row.kind === "vote") }))
+  const withoutRings = ROWS.map(row => ({ ...row, layout: row.layout.filter(offer => offer.choice.form !== "halfRings" || row.source.kind === "vote") }))
   assert.deepEqual(listed(phrase({ scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_RINGS }, LOADED, null, withoutRings).rank)[0], ["groupe", false, "impossible en demi-cercle"])
 })
 

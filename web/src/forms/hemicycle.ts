@@ -40,7 +40,7 @@ const GLYPH: Glyph = [
   { kind: "block", x: 10.6, y: 17.4, width: 2.8, height: 2.1, round: 0.4, opacity: 1 },
 ]
 
-export const hemicycle: FormSpec<{ readonly main: readonly ["seats"] }> = { label: "Hémicycle", glyph: GLYPH, slots: { main: ["seats"] }, ordered: false, place: placeHemicycle }
+export const hemicycle: FormSpec<{ readonly main: readonly ["seats"] }> = { glyph: GLYPH, slots: { main: ["seats"] }, ordered: false, place: placeHemicycle }
 
 function fitted(box: ViewBox, { area, bleed }: Frame): Fit {
   const bottom = box.y + box.height

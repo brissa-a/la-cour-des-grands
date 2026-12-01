@@ -76,4 +76,4 @@ function byDepartment(order: readonly ConstituencyCode[], placed: readonly (read
 
 const GLYPH: Glyph = dots(1.3, [[11, 3.5], [15, 5], [18.5, 7], [6.5, 6], [10, 8], [14, 9.5], [19.5, 11.5], [4, 10.5], [8, 12], [12, 13], [16.5, 14.5], [6, 16], [10.5, 17.5], [15, 19], [21, 19.5]])
 
-export const map = defineForm({ label: "Carte", glyph: GLYPH, slots: { main: ["places"] }, ordered: false, place: placeMap })
+export const map = defineForm({ glyph: GLYPH, slots: { main: ["places"] }, ordered: false, place: placeMap })

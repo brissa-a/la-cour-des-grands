@@ -3,7 +3,7 @@ import { test } from "node:test"
 import type { CategoryFeature, NumberFeature } from "../data/features.ts"
 import { PLACE, SEAT, VOTE } from "../sources/shapes.ts"
 import { voteId } from "../votes/voteId.ts"
-import { choiceKey, panelRows, pressed } from "../panel/rows.ts"
+import { offerRows } from "../panel/rows.ts"
 import { withParams } from "../url.ts"
 import { defaultColoring, HEMICYCLE, mainOf, parseView, shownView, viewParams, VOTE_COLOR, withoutScrutin, type View } from "./view.ts"
 
@@ -112,15 +112,15 @@ test("a view is written with the scrutin first, the default colour and the defau
   assert.equal(written({ scrutin: null, color: { paint: "palette", of: CIVILITY }, layout: HEMICYCLE }, old), "color=deputies%2Finit.csv%3Acivility&deputy=PA1")
 })
 
-const OFFERS = panelRows({ features: FEATURES, order: [GROUP.key], reading: () => null, chosen: { number: 8427 }, votes: null, positions: [SEAT, PLACE] })
+const OFFERS = offerRows({ features: FEATURES, order: [GROUP.key], positions: [SEAT, PLACE] })
 const COLOR_OFFERS = OFFERS.flatMap(row => row.color)
 const LAYOUT_OFFERS = OFFERS.flatMap(row => row.layout)
 
-test("every view the panel's glyphs give survives a round trip through the link", () => {
+test("every view the phrase's options give survives a round trip through the link", () => {
   for (const color of COLOR_OFFERS)
     for (const layout of LAYOUT_OFFERS) {
       for (const view of [{ scrutin: SCRUTIN, color: color.choice, layout: layout.choice }, withoutScrutin({ scrutin: SCRUTIN, color: color.choice, layout: layout.choice }, BY_GROUP)])
-        assert.deepEqual(parse(`?${written(view)}`).view, view, `${String(view.scrutin)} ${choiceKey(color.choice)} × ${choiceKey(layout.choice)}`)
+        assert.deepEqual(parse(`?${written(view)}`).view, view, `${String(view.scrutin)} ${JSON.stringify(color.choice)} × ${JSON.stringify(layout.choice)}`)
     }
 })
 
@@ -168,17 +168,6 @@ test("leaving the scrutin out keeps the channels that do not read it and puts ba
   const columns = { form: "columns", picks: { main: CIVILITY } } as const
   assert.deepEqual(withoutScrutin({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: columns }, age), { scrutin: null, color: age, layout: columns })
   assert.deepEqual(withoutScrutin({ scrutin: SCRUTIN, color: age, layout: { form: "halfRings", picks: { main: VOTE } } }, { paint: "palette", of: GROUP }), { scrutin: null, color: age, layout: HEMICYCLE })
-})
-
-test("each glyph of the panel stands for its own choice, and the view it gives presses that glyph again and no other", () => {
-  const keys = [...COLOR_OFFERS, ...LAYOUT_OFFERS].map(offer => choiceKey(offer.choice))
-  assert.equal(new Set(keys).size, keys.length)
-  for (const color of COLOR_OFFERS)
-    for (const layout of LAYOUT_OFFERS) {
-      const view: View = { scrutin: SCRUTIN, color: color.choice, layout: layout.choice }
-      assert.deepEqual(COLOR_OFFERS.filter(offer => pressed(view, offer)), [color])
-      assert.deepEqual(LAYOUT_OFFERS.filter(offer => pressed(view, offer)), [layout])
-    }
 })
 
 test("links shared before the registry keep the view they showed", () => {

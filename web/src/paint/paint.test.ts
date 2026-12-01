@@ -15,11 +15,14 @@ const C = deputyId("PA2")
 const D = deputyId("PA3")
 const AGE: NumberFeature = { kind: "number", key: "deputies/init.csv:age", file: "f", column: "age", title: "Âge" }
 
-test("a palette ranks deputies by the position of their part, deputies outside every part last", () => {
+test("a palette ranks deputies by the position of their part, deputies outside every part last, and its legend lists those parts in that order under their title", () => {
   const part = (key: string, members: string[]) => ({ key, label: key, title: key, caption: null, color: key, members: members.map(deputyId) })
   const keys = new Map([[A, "x"], [B, "y"], [C, "z"]])
-  const paint = paintParts({ title: "t", parts: [part("y", ["PA1"]), part("x", ["PA0"])], keyOf: id => keys.get(id) ?? MISSING, colorOf: () => "" })
+  const keyOf = (id: DeputyId) => keys.get(id) ?? MISSING
+  const parts = [part("y", ["PA1"]), part("x", ["PA0"])]
+  const paint = paintParts({ title: "t", parts, keyOf, colorOf: () => "" })
   assert.deepEqual([A, B, C, D].map(paint.rank), [1, 0, LAST, LAST])
+  assert.deepEqual(paint.legend, { kind: "swatches", title: "t", swatches: parts, keyOf })
 })
 
 test("a gradient spreads the drawn deputies' range over its two colours, with evenly spaced round ticks, the mean and the missing count", () => {

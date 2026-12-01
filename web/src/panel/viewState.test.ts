@@ -1,20 +1,19 @@
 import assert from "node:assert/strict"
-import { SEAT } from "../sources/shapes.ts"
+import { SEAT, VOTE, type Source } from "../sources/shapes.ts"
 import { test } from "node:test"
 import { VOTE_COLOR, type PlainView, type View, type VoteView } from "../view/view.ts"
-import { AGE_COLOR, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, readerOf, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
-import { panelRows, type Offer } from "./rows.ts"
-import { chosenVote, cleared, initialState, opted, pendingIntent, picked, pressed, waitsFor, type Intent, type NoVote, type ViewState, type VoteChosen } from "./viewState.ts"
+import { AGE, AGE_COLOR, CIVILITY_COLOR, DEFAULT_VIEW, FEATURES, GROUP, GROUP_COLOR, GROUP_COLUMNS, HEMICYCLE, SCRUTIN, VOTE_COLUMNS, VOTE_RINGS } from "./fixtures.test.ts"
+import { offerRows, rowKey, type Offer } from "./rows.ts"
+import { chosenVote, cleared, initialState, opted, pendingIntent, picked, type Intent, type NoVote, type ViewState, type VoteChosen } from "./viewState.ts"
 
-const ROWS = panelRows({ features: FEATURES, order: [GROUP.key], reading: readerOf([]), chosen: null, votes: null, positions: [SEAT] })
+const ROWS = offerRows({ features: FEATURES, order: [GROUP.key], positions: [SEAT] })
 
-function offer(name: string, channel: "color" | "layout", index = 0): Offer {
-  const row = ROWS.find(r => r.name === name) ?? assert.fail(name)
-  return row[channel][index] ?? assert.fail(`${name} ${channel} ${index}`)
+function offer(source: Source, channel: "color" | "layout", index = 0): Offer {
+  const row = ROWS.find(r => r.key === rowKey(source)) ?? assert.fail(source.kind)
+  return row[channel][index] ?? assert.fail(`${source.kind} ${channel} ${index}`)
 }
 
-const VOTE_ROW = "Vote sur un scrutin"
-const RINGS = offer(VOTE_ROW, "layout", 1)
+const RINGS = offer(VOTE, "layout", 1)
 const NOTHING: NoVote = { kind: "none", view: DEFAULT_VIEW, fallback: GROUP_COLOR, pending: null }
 const WAITING_RINGS: NoVote = { ...NOTHING, pending: { channel: "layout", choice: VOTE_RINGS } }
 const KEPT: VoteView = { scrutin: SCRUTIN, color: GROUP_COLOR, layout: HEMICYCLE }
@@ -45,33 +44,19 @@ test("a view read with a scrutin starts with that vote chosen, and one without s
   assert.equal(pendingIntent(chosen(KEPT)), null)
 })
 
-test("a greyed vote glyph waits for a scrutin instead of changing the view, and pressing it again stops waiting", () => {
-  const first = pressed(NOTHING, RINGS)
-  assert.deepEqual(first, { state: WAITING_RINGS, press: { kind: "wait", waiting: true } })
-  assert.ok(waitsFor(first.state.pending, RINGS))
-  assert.equal(waitsFor(first.state.pending, offer(VOTE_ROW, "layout", 0)), false)
-  assert.equal(waitsFor(first.state.pending, offer(VOTE_ROW, "color")), false)
-  assert.equal(waitsFor(null, RINGS), false)
-  assert.deepEqual(pressed(WAITING_RINGS, RINGS), { state: NOTHING, press: { kind: "wait", waiting: false } })
-  assert.deepEqual(pressed(WAITING_RINGS, offer(VOTE_ROW, "color")), {
-    state: { ...NOTHING, pending: { channel: "color", choice: VOTE_COLOR } },
-    press: { kind: "wait", waiting: true },
-  })
-})
-
 test("a plain choice in the channel an intent waits for drops the intent, and one in the other channel keeps it", () => {
-  const columns = pressed(WAITING_RINGS, offer("Groupe politique", "layout"))
-  assert.deepEqual(columns, { state: { ...NOTHING, view: { scrutin: null, color: GROUP_COLOR, layout: GROUP_COLUMNS } }, press: { kind: "view" } })
+  const columns = opted(WAITING_RINGS, offer(GROUP, "layout"))
+  assert.deepEqual(columns, { state: { ...NOTHING, view: { scrutin: null, color: GROUP_COLOR, layout: GROUP_COLUMNS } }, asksVote: false })
   assert.deepEqual(picked(columns.state, SCRUTIN).view, { scrutin: SCRUTIN, color: VOTE_COLOR, layout: GROUP_COLUMNS })
-  const age = pressed(WAITING_RINGS, offer("Âge", "color"))
+  const age = opted(WAITING_RINGS, offer(AGE, "color"))
   assert.deepEqual(age.state, { kind: "none", view: { scrutin: null, color: AGE_COLOR, layout: HEMICYCLE }, fallback: AGE_COLOR, pending: WAITING_RINGS.pending })
   assert.deepEqual(picked(age.state, SCRUTIN).view, { scrutin: SCRUTIN, color: AGE_COLOR, layout: VOTE_RINGS })
   const waitingColour: NoVote = { ...NOTHING, pending: { channel: "color", choice: VOTE_COLOR } }
-  assert.equal(pendingIntent(pressed(waitingColour, offer("Âge", "color")).state), null)
-  assert.deepEqual(pendingIntent(pressed(waitingColour, offer("Groupe politique", "layout")).state), waitingColour.pending)
+  assert.equal(pendingIntent(opted(waitingColour, offer(AGE, "color")).state), null)
+  assert.deepEqual(pendingIntent(opted(waitingColour, offer(GROUP, "layout")).state), waitingColour.pending)
 })
 
-test("a scrutin picked while a glyph waits applies that glyph: the vote in half-rings keeps the colour, the vote in colour keeps the layout", () => {
+test("a scrutin picked while an option waits applies that option: the vote in half-rings keeps the colour, the vote in colour keeps the layout", () => {
   const age: PlainView = { scrutin: null, color: AGE_COLOR, layout: GROUP_COLUMNS }
   assert.deepEqual(picked({ kind: "none", view: age, fallback: AGE_COLOR, pending: { channel: "layout", choice: VOTE_RINGS } }, SCRUTIN), {
     kind: "chosen",
@@ -91,20 +76,20 @@ test("a scrutin picked with nothing waiting colours by the vote and leaves the l
   assert.deepEqual(picked(chosen({ scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_RINGS }), SCRUTIN).view, { scrutin: SCRUTIN, color: VOTE_COLOR, layout: VOTE_RINGS })
 })
 
-test("a plain glyph changes its own channel only, keeps in the view a scrutin no channel shows any more, and keeps the colour to fall back on", () => {
-  assert.deepEqual(pressed(NOTHING, offer("Âge", "color")).state, { ...NOTHING, view: { scrutin: null, color: AGE_COLOR, layout: HEMICYCLE }, fallback: AGE_COLOR })
-  assert.deepEqual(pressed(NOTHING, offer("Groupe politique", "layout")).state.view, { scrutin: null, color: GROUP_COLOR, layout: GROUP_COLUMNS })
+test("a plain option changes its own channel only, keeps in the view a scrutin no channel shows any more, and keeps the colour to fall back on", () => {
+  assert.deepEqual(opted(NOTHING, offer(AGE, "color")).state, { ...NOTHING, view: { scrutin: null, color: AGE_COLOR, layout: HEMICYCLE }, fallback: AGE_COLOR })
+  assert.deepEqual(opted(NOTHING, offer(GROUP, "layout")).state.view, { scrutin: null, color: GROUP_COLOR, layout: GROUP_COLUMNS })
   const voted = chosen({ scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE })
-  assert.deepEqual(pressed(voted, offer("Âge", "color")), { state: { ...voted, view: { scrutin: SCRUTIN, color: AGE_COLOR, layout: HEMICYCLE }, fallback: AGE_COLOR }, press: { kind: "view" } })
+  assert.deepEqual(opted(voted, offer(AGE, "color")), { state: { ...voted, view: { scrutin: SCRUTIN, color: AGE_COLOR, layout: HEMICYCLE }, fallback: AGE_COLOR }, asksVote: false })
   const ringed = chosen({ scrutin: SCRUTIN, color: AGE_COLOR, layout: VOTE_RINGS })
-  assert.deepEqual(pressed(ringed, offer("Groupe politique", "layout")).state, { ...ringed, view: { scrutin: SCRUTIN, color: AGE_COLOR, layout: GROUP_COLUMNS }, fallback: AGE_COLOR })
-  assert.deepEqual(pressed(voted, offer("Groupe politique", "layout")).state, { ...voted, view: { scrutin: SCRUTIN, color: VOTE_COLOR, layout: GROUP_COLUMNS } })
+  assert.deepEqual(opted(ringed, offer(GROUP, "layout")).state, { ...ringed, view: { scrutin: SCRUTIN, color: AGE_COLOR, layout: GROUP_COLUMNS }, fallback: AGE_COLOR })
+  assert.deepEqual(opted(voted, offer(GROUP, "layout")).state, { ...voted, view: { scrutin: SCRUTIN, color: VOTE_COLOR, layout: GROUP_COLUMNS } })
 })
 
-test("a vote glyph brings back a remembered scrutin that had left the view", () => {
+test("a vote option brings back a remembered scrutin that had left the view", () => {
   const left = chosen(KEPT)
-  assert.deepEqual(pressed(left, offer(VOTE_ROW, "color")).state.view, { scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE })
-  assert.deepEqual(pressed(left, offer(VOTE_ROW, "layout", 0)).state.view, { scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_COLUMNS })
+  assert.deepEqual(opted(left, offer(VOTE, "color")).state.view, { scrutin: SCRUTIN, color: VOTE_COLOR, layout: HEMICYCLE })
+  assert.deepEqual(opted(left, offer(VOTE, "layout", 0)).state.view, { scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_COLUMNS })
 })
 
 test("clearing the vote forgets it and any intent, and puts back the last plain colour and the hemicycle in the channels that showed it", () => {
@@ -115,16 +100,17 @@ test("clearing the vote forgets it and any intent, and puts back the last plain 
   assert.deepEqual(cleared(WAITING_RINGS), NOTHING)
 })
 
-test("a vote option picked from the phrase asks for a scrutin every time, even the one already waited for, where the panel's glyph toggles", () => {
+test("a vote option picked from the phrase asks for a scrutin every time, even the one already waited for", () => {
   const asking = { state: WAITING_RINGS, asksVote: true }
   assert.deepEqual(opted(NOTHING, RINGS), asking)
   assert.deepEqual(opted(WAITING_RINGS, RINGS), asking)
-  assert.deepEqual(opted(WAITING_RINGS, offer(VOTE_ROW, "color")), { state: { ...NOTHING, pending: { channel: "color", choice: VOTE_COLOR } }, asksVote: true })
+  assert.deepEqual(opted(WAITING_RINGS, offer(VOTE, "color")), { state: { ...NOTHING, pending: { channel: "color", choice: VOTE_COLOR } }, asksVote: true })
 })
 
-test("a plain option picked from the phrase changes the view as the panel's glyph does, and a vote option shows a chosen scrutin at once, neither asking for one", () => {
-  for (const plain of [offer("Âge", "color"), offer("Groupe politique", "layout")]) {
-    assert.deepEqual(opted(WAITING_RINGS, plain), { state: pressed(WAITING_RINGS, plain).state, asksVote: false })
+test("a plain option never asks for a scrutin, and a vote option shows a chosen scrutin at once without asking for one", () => {
+  for (const plain of [offer(AGE, "color"), offer(GROUP, "layout")]) {
+    assert.equal(opted(WAITING_RINGS, plain).asksVote, false)
+    assert.equal(opted(NOTHING, plain).asksVote, false)
   }
   const left = chosen(KEPT)
   assert.deepEqual(opted(left, RINGS), { state: { ...left, view: { scrutin: SCRUTIN, color: GROUP_COLOR, layout: VOTE_RINGS } }, asksVote: false })

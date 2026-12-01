@@ -32,7 +32,7 @@ export function FigureControls({ controlsRef, help, zoomedIn, photos, embedCode,
           <button type="button" className="zoom-button text" aria-pressed={photos} title="Afficher les photos des députés dans les points" onClick={onPhotos}>
             Photos
           </button>
-          {embedCode && <EmbedButton code={embedCode} place="figure" />}
+          {embedCode && <EmbedButton code={embedCode} />}
         </div>
         <div className="zoom-pair" role="group" aria-label="Zoom sur la figure">
           <button type="button" className="zoom-button" aria-label="Zoomer" title="Zoomer (ou double-clic, touche +, molette, pincer)" onClick={() => onZoom(ZOOM_STEP)}>

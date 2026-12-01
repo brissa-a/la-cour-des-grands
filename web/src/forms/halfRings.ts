@@ -161,7 +161,6 @@ export function placeHalfRings({ main }: { readonly main: Turnout | Parts }, { f
 }
 
 export const halfRings = defineForm({
-  label: "Demi-anneaux",
   glyph: [
     { kind: "stroke", d: "M4.4 18.6A7.6 7.6 0 0 1 9.03 11.6", width: 4.4, opacity: 1 },
     { kind: "stroke", d: "M10.16 11.23A7.6 7.6 0 0 1 17.74 13.61", width: 4.4, opacity: 1 },

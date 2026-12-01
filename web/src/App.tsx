@@ -41,7 +41,7 @@ import { PhoneBottom } from "./panel/PhoneBottom.tsx"
 import { PhoneSheet } from "./panel/PhoneSheet.tsx"
 import { phraseOf, phraseText } from "./panel/phrase.ts"
 import { PhraseBar } from "./panel/PhraseBar.tsx"
-import { chosenOf, panelRows, type Offer } from "./panel/rows.ts"
+import { chosenOf, offerRows, type Offer } from "./panel/rows.ts"
 import { besideSheet, CROWDED, toggled, votesAsked, type Side, type SideChange } from "./panel/side.ts"
 import { VotesPanel } from "./panel/VotesPanel.tsx"
 import { chosenVote, cleared, initialState, opted, pendingIntent, picked, type ViewState } from "./panel/viewState.ts"
@@ -66,7 +66,7 @@ import { voteParts } from "./sources/parts.ts"
 import { readingOf } from "./sources/read.ts"
 import { holdersOn, placesOf } from "./sources/places.ts"
 import { seatsOf } from "./sources/seats.ts"
-import { sourceKey, type Places, type Positional, type Source } from "./sources/shapes.ts"
+import { sourceKey, type Places, type Positional } from "./sources/shapes.ts"
 import { createAtlasCache } from "./sources/atlas.ts"
 import { useAtlas } from "./sources/useAtlas.ts"
 import { featuresOf, useFeatureValues } from "./sources/useFeatureValues.ts"
@@ -83,7 +83,6 @@ import { drawnVote, shownVote, useVoteView } from "./votes/useVoteView.ts"
 import { VOTES_FILE, type Vote } from "./votes/votes.ts"
 
 const NO_IDS: ReadonlySet<DeputyId> = new Set()
-const NO_FEATURES: readonly ColorableFeature[] = []
 const NO_PHOTOS: readonly string[] = []
 const UNPLACED = { visibility: "hidden" } as const
 const PANEL_HISTORY_STATE = { panel: true }
@@ -130,7 +129,6 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const colorValues = useFeatureValues(cache, featuresOf([view.color.of]))
   const fallbackValues = useFeatureValues(cache, featuresOf([fallbackColor.of]))
   const layoutValues = useFeatureValues(cache, featuresOf(picksOf(view.layout)))
-  const panelValues = useFeatureValues(cache, chrome.kind === "full" ? features : NO_FEATURES)
   const chosenColored = useMemo(
     () => colorWith(view.color, source => readingOf(source, { drawn, values: colorValues, vote, seats, places })),
     [view.color, drawn, colorValues, vote, seats, places],
@@ -477,14 +475,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   }
 
   const chosen = useMemo(() => chosenOf(remembered, keptVote), [remembered, keptVote])
-  const panelRead = useCallback(
-    (source: Source) => readingOf(source, { drawn, values: panelValues, vote, seats, places }),
-    [drawn, panelValues, vote, seats, places],
-  )
-  const rows = useMemo(
-    () => panelRows({ features, order: PANEL_ORDER, reading: panelRead, chosen, votes: voteCount, positions }),
-    [features, panelRead, chosen, voteCount, positions],
-  )
+  const rows = useMemo(() => offerRows({ features, order: PANEL_ORDER, positions }), [features, positions])
   const voteDate = keptVote !== null && keptVote.vote.id === remembered ? keptVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
   const legendVote = useMemo(

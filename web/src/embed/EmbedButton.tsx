@@ -1,16 +1,12 @@
 import { CopyButton } from "../copy/CopyButton.tsx"
 
-export type EmbedPlace = "sheet" | "figure"
-
-const WORDING = {
-  sheet: { className: "embed-copy", label: "Intégrer", done: "Copié", title: "Copier le code d'intégration" },
-  figure: { className: "zoom-button text", label: "Intégrer cette vue", done: "Code copié", title: "Copier le code à coller dans une page web pour y montrer cette vue" },
-} as const satisfies Record<EmbedPlace, { className: string; label: string; done: string; title: string }>
-
-export function EmbedButton({ code, place }: { code: () => string; place: EmbedPlace }) {
+export function EmbedButton({ code }: { code: () => string }) {
   return (
     <CopyButton
-      {...WORDING[place]}
+      className="zoom-button text"
+      label="Intégrer cette vue"
+      done="Code copié"
+      title="Copier le code à coller dans une page web pour y montrer cette vue"
       text={code}
       fieldLabel="Code d'intégration"
       icon={

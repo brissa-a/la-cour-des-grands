@@ -80,7 +80,7 @@ type Placer<X extends Slots> =
   | { readonly ordered: true; readonly place: (inputs: Inputs<X>, target: Target) => Scene }
   | { readonly ordered: false; readonly place: (inputs: Inputs<X>, target: Framed) => Scene }
 
-export type FormSpec<X extends Slots> = { readonly label: string; readonly glyph: Glyph; readonly slots: X } & Placer<X>
+export type FormSpec<X extends Slots> = { readonly glyph: Glyph; readonly slots: X } & Placer<X>
 
 export function defineForm<const X extends Slots<Exclude<Shape, "seats">>>(spec: FormSpec<X>): FormSpec<X> {
   return spec
