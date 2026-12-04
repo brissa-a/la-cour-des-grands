@@ -1,5 +1,6 @@
-# lcdg.kxv.fr, the staging: runs on the Dedibox through deploy-staging.sh, on production's data volume read-only, without pipeline.
-# Docker, the edge network and Traefik share names across projects: none here is production's (docker-compose.yml).
+# lcdg.kxv.fr, the staging: runs on the Dedibox through deploy-staging.sh, on its own data volume, which staging-data.sh fills with a copy
+# of production's and a run of a branch's pipeline, the services of the profile data, which up never starts.
+# Docker, the edge network and Traefik share names across projects: none here is production's (docker-compose.yml) but its data volume.
 name: lcdg-staging
 
 x-confined: &confined
@@ -121,15 +122,66 @@ services:
       start_period: 10s
       retries: 3
 
+  # One run, no scheduler: src/main.ts alone sends nothing to ntfy nor to Claude, and mirrors nothing without --push-to-remote.
+  lcdg-staging-pipeline:
+    <<: *confined
+    profiles:
+      - data
+    image: lcdg-staging-pipeline:${LCDG_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: pipeline/deploy/Dockerfile
+    restart: "no"
+    command: ["node", "src/main.ts", "--skip-new-cutouts"]
+    tmpfs:
+      - /tmp:size=64m
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 2
+    # Half the weight of production's pipeline: whenever the CPU is short, every other container goes first.
+    cpu_shares: 128
+    pids_limit: 256
+    environment:
+      LCDG_DATA_ROOT: /data
+    volumes:
+      - data:/data
+      - pipeline-cache:/app/pipeline/cache
+      - pipeline-output:/app/pipeline/output
+    networks:
+      - pipeline
+
+  # staging-data.sh sends it staging-data-copy.sh on stdin.
+  lcdg-staging-data-copy:
+    <<: *confined
+    profiles:
+      - data
+    image: lcdg-staging-pipeline:${LCDG_TAG:-latest}
+    pull_policy: never
+    restart: "no"
+    command: ["sh", "-s"]
+    cpu_shares: 128
+    network_mode: none
+    volumes:
+      - production-data:/from:ro
+      - data:/data
+      - pipeline-output:/app/pipeline/output
+
 networks:
   edge:
     external: true
   capture:
     internal: true
+  pipeline:
 
 volumes:
   cache:
-  # Production's, written by its pipeline alone: external, so that no command of this project creates or removes it.
+  # External, so that a missing one stops the start instead of serving an empty one: staging-data.sh creates it.
   data:
+    name: lcdg-staging-data
+    external: true
+  # Production's, written by its pipeline alone: external, so that no command of this project creates or removes it.
+  production-data:
     name: lcdg-data
     external: true
+  pipeline-cache:
+  pipeline-output:

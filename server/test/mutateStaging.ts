@@ -4,14 +4,17 @@ import { availableParallelism, tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 
-// Mutation testing of what Stryker cannot mutate, the staging's script and compose file: each mutant breaks one behaviour in a scratch
+// Mutation testing of what Stryker cannot mutate, the staging's scripts and compose file: each mutant breaks one behaviour in a scratch
 // copy of server/, whose staging tests must then fail. A mutant whose text is no longer in its file stops the run before any test.
 //   node test/mutateStaging.ts
 type Mutant = { readonly file: string; readonly from: string; readonly to: string; readonly breaks: string }
 
 const SCRIPT = "deploy/deploy-staging.sh"
 const COMPOSE = "deploy/docker-compose.staging.yml"
-const TESTS = ["test/deployStaging.test.ts", "src/crawlers.test.ts"]
+const DATA = "deploy/staging-data.sh"
+const COPY = "deploy/staging-data-copy.sh"
+const REPORT = "deploy/stagingDataReport.ts"
+const TESTS = ["test/deployStaging.test.ts", "test/stagingData.test.ts", "src/crawlers.test.ts"]
 const NOT_COPIED = new Set(["node_modules", "cache", ".stryker-tmp", "reports"])
 
 const MUTANTS: readonly Mutant[] = [
@@ -65,6 +68,63 @@ const MUTANTS: readonly Mutant[] = [
   { file: SCRIPT, from: "  noindex=fail\n", to: "  noindex=ok\n", breaks: "an answer without X-Robots-Tag fails the deploy" },
   { file: SCRIPT, from: "live=fail\n", to: "live=ok\n", breaks: "a failing live test fails the deploy" },
   { file: SCRIPT, from: "printf 'The render cache of", to: ": 'The render cache of", breaks: "the summary names the render cache volume that stays" },
+  { file: SCRIPT, from: "readonly DATA_VOLUME=lcdg-staging-data\n", to: "readonly DATA_VOLUME=lcdg-data\n", breaks: "the staging serves its own data volume" },
+  { file: COMPOSE, from: "      - data:/data:ro\n", to: "      - production-data:/data:ro\n", breaks: "the staging's server mounts the staging's data, not production's" },
+  { file: COMPOSE, from: "    name: lcdg-staging-data\n", to: "    name: lcdg-data\n", breaks: "the staging's data volume is not production's" },
+  { file: COMPOSE, from: "    name: lcdg-staging-data\n    external: true\n", to: "    name: lcdg-staging-data\n", breaks: "the staging's data volume is never compose's own" },
+  { file: COMPOSE, from: "      - production-data:/from:ro\n", to: "      - production-data:/from\n", breaks: "the copy mounts production's data read-only" },
+  { file: COMPOSE, from: "    network_mode: none\n", to: "", breaks: "the copy of production's data runs without network" },
+  {
+    file: COMPOSE,
+    from: "    profiles:\n      - data\n    image: lcdg-staging-pipeline:${LCDG_TAG:-latest}\n    build:",
+    to: "    image: lcdg-staging-pipeline:${LCDG_TAG:-latest}\n    build:",
+    breaks: "up never starts the pipeline",
+  },
+  { file: COMPOSE, from: '    command: ["node", "src/main.ts", "--skip-new-cutouts"]\n', to: "", breaks: "the pipeline runs once, never its scheduler and its notifications" },
+  { file: COMPOSE, from: ', "--skip-new-cutouts"]', to: "]", breaks: "the staging's pipeline cuts out no photo" },
+  { file: COMPOSE, from: "    cpu_shares: 128\n    pids_limit: 256\n", to: "    cpu_shares: 256\n    pids_limit: 256\n", breaks: "the staging's pipeline weighs less than production's on the CPU" },
+  { file: COMPOSE, from: "  pipeline-cache:\n", to: "  pipeline-cache:\n    name: lcdg_pipeline-cache\n", breaks: "the pipeline's cache is not production's" },
+  { file: DATA, from: "  *) usage ;;", to: "  *) ;;", breaks: "without --run or --yes staging-data.sh runs nothing" },
+  { file: DATA, from: "unset NTFY_TOKEN ANTHROPIC_API_KEY\n", to: "", breaks: "no command of staging-data.sh gets the ntfy token or the Anthropic key" },
+  { file: DATA, from: "ls-remote --heads origin", to: "ls-remote origin", breaks: "only a branch of origin vouches for the pipeline's commit" },
+  { file: DATA, from: 'then die "no branch of origin holds $commit', to: "then printf '%s\\n' \"no branch of origin holds $commit", breaks: "a commit no branch of origin holds is refused" },
+  { file: DATA, from: 'then die "$commit has no pipeline', to: "then printf '%s\\n' \"$commit has no pipeline", breaks: "a commit without the pipeline is refused" },
+  { file: DATA, from: "server/deploy/staging-data-copy.sh server/deploy/stagingDataReport.ts ", to: "", breaks: "the copy and the report are among the checkout's files checked" },
+  { file: DATA, from: 'then die "this checkout changed files', to: "then printf '%s\\n' \"this checkout changed files", breaks: "the files staging-data.sh takes from this checkout hold no change no commit holds" },
+  { file: DATA, from: '  die "no volume $PRODUCTION_DATA', to: "  printf '%s\\n' \"no volume $PRODUCTION_DATA", breaks: "a missing production data volume stops staging-data.sh before the build" },
+  {
+    file: DATA,
+    from: 'invoke read "Put this checkout\'s $COMPOSE_FILE in place of the commit\'s" cp "$here/docker-compose.staging.yml" "$commit_tree/$COMPOSE_FILE"\n',
+    to: "",
+    breaks: "the pipeline is built with the checkout's staging compose file",
+  },
+  { file: DATA, from: '--file "$commit_tree/$COMPOSE_FILE" --profile data)', to: '--file "$commit_tree/$COMPOSE_FILE")', breaks: "staging-data.sh's compose commands name the data profile" },
+  { file: DATA, from: 'invoke write "Build the image', to: 'invoke read "Build the image', breaks: "the pipeline's build is a write, confirmed" },
+  { file: DATA, from: 'if grep -qxF "$STAGING_DATA"', to: 'if grep -qF "$STAGING_DATA"', breaks: "only a volume of that very name counts as the staging's data" },
+  { file: DATA, from: "if grep -qxF v2 ", to: "if grep -qF v2 ", breaks: "only a v2 folder counts as a data root copied" },
+  { file: DATA, from: "if [[ $copied == yes ]]; then", to: "if true; then", breaks: "a data root not copied yet is copied" },
+  { file: DATA, from: "needed_kb=$((data_kb + DOWNLOADS_KB))", to: "needed_kb=$data_kb", breaks: "the room needed counts the pipeline's downloads" },
+  { file: DATA, from: "if ((free_kb < needed_kb)); then", to: "if ((free_kb <= needed_kb)); then", breaks: "exactly the room needed is enough" },
+  { file: DATA, from: '"$PRODUCTION_DATA:/from:ro"', to: '"$PRODUCTION_DATA:/from"', breaks: "the measure mounts production's data read-only" },
+  { file: DATA, from: '"$STAGING_DATA:/data:ro" "$IMAGE:$tag" ls -A /data', to: '"$STAGING_DATA:/data" "$IMAGE:$tag" ls -A /data', breaks: "the listing of the staging's data is read-only" },
+  { file: DATA, from: "run --rm --network none --read-only)", to: "run --rm --read-only)", breaks: "the reading containers run without network" },
+  { file: DATA, from: "  if [[ $volume == absent ]]; then", to: "  if false; then", breaks: "a missing staging data volume is created" },
+  { file: DATA, from: '--label "com.docker.compose.project=$PROJECT" ', to: "", breaks: "the staging's data volume is labelled as the project's" },
+  { file: DATA, from: '"$IMAGE:$tag" chown "$PIPELINE_USER" /data', to: '"$IMAGE:$tag" true', breaks: "the new volume belongs to the pipeline's user" },
+  { file: DATA, from: 'ask write "Copy', to: 'ask read "Copy', breaks: "the copy is a write, confirmed" },
+  { file: DATA, from: 'invoke write "Run the pipeline', to: 'invoke read "Run the pipeline', breaks: "the pipeline's run is a write, confirmed" },
+  { file: DATA, from: 'eval "$report" 3>&- || true', to: "true", breaks: "staging-data.sh ends with where the data stands" },
+  { file: DATA, from: "if ((pipeline_status != 0)); then die", to: "if false; then die", breaks: "a failed pipeline fails staging-data.sh" },
+  { file: COPY, from: 'if [ -e "$data/v2" ]; then', to: "if false; then", breaks: "a data root already copied is left as it is" },
+  { file: COPY, from: 'rm -rf "$data/.partial"\nmkdir', to: "mkdir", breaks: "a copy cut short is replaced" },
+  { file: COPY, from: "-xpf -", to: "-xf -", breaks: "the copy keeps the modes whatever the umask" },
+  { file: COPY, from: 'if [ -e "$data/.partial/v2/.lock" ]; then', to: "if false; then", breaks: "a copy taken during production's run is refused" },
+  { file: COPY, from: '[ ! -e "$photos/${photo##*/}" ]', to: "true", breaks: "a cutout the staging's pipeline has is kept" },
+  { file: COPY, from: 'cp "$photo" "$photos/"', to: "true", breaks: "the current photos become the staging pipeline's cutouts" },
+  { file: REPORT, from: "? map.features.length : null", to: "? 0 : null", breaks: "the report counts the constituencies of map.geojson" },
+  { file: REPORT, from: "map === null ?", to: "false ?", breaks: "the report says map.geojson is absent" },
+  { file: REPORT, from: ' || !/^[0-9a-f]{40}$/.test(version)', to: "", breaks: "only a version of 40 hex digits is read" },
+  { file: REPORT, from: "  process.exit(1)\n", to: "", breaks: "a data root without version fails the report" },
 ]
 
 const server = fileURLToPath(new URL("..", import.meta.url))

@@ -5,14 +5,14 @@
 # 1. Checks that a branch of origin, as origin holds it now, has the commit, and that the commit has the server/ layout.
 # 2. Checks that the files staging takes from this checkout, this script, confirm.sh and docker-compose.staging.yml, are those of its
 #    HEAD, which a branch of origin must hold too.
-# 3. Checks that the box has the edge network and production's data volume lcdg-data.
+# 3. Checks that the box has the edge network and the staging's data volume lcdg-staging-data, which staging-data.sh fills.
 # 4. Builds the front from the commit's files (git archive), with this checkout's docker-compose.staging.yml in place of the commit's,
 #    so that a commit older than that file deploys too, then the image lcdg-staging-server:<commit> on the box.
-# 5. Checks that the image can serve the version production's current.json names, then (re)starts lcdg-staging.
+# 5. Checks that the image can serve the version the staging data's current.json names, then (re)starts lcdg-staging.
 # 6. Checks https://lcdg.kxv.fr from outside: the data loaded, X-Robots-Tag, the commit's live test.
-# It never touches the project lcdg. It reads lcdg-data read-only, as production's pipeline leaves it, so a branch that changes the
-# data's format cannot be tried here. The only volume it creates is lcdg-staging_cache, the staging's render cache, at its first start,
-# and it removes none: that volume and the images of earlier staging deploys stay on the box.
+# It never touches the project lcdg nor lcdg-data. It reads lcdg-staging-data read-only, as staging-data.sh leaves it: a copy of
+# production's data, then the run of a branch's pipeline. The only volume it creates is lcdg-staging_cache, the staging's render cache,
+# at its first start, and it removes none: that volume and the images of earlier staging deploys stay on the box.
 set -euo pipefail
 
 usage() {
@@ -33,7 +33,7 @@ readonly CONTEXT=abysshopper
 readonly ORIGIN=https://lcdg.kxv.fr
 readonly PROJECT=lcdg-staging
 readonly IMAGE=lcdg-staging-server
-readonly DATA_VOLUME=lcdg-data
+readonly DATA_VOLUME=lcdg-staging-data
 readonly COMPOSE_FILE=server/deploy/docker-compose.staging.yml
 readonly CACHE_VOLUME=${PROJECT}_cache
 
@@ -82,8 +82,8 @@ if [[ -n $captured ]]; then die "no branch of origin holds this checkout's HEAD,
 step "The box"
 invoke read "Check that Traefik's network edge exists on $CONTEXT" docker --context "$CONTEXT" network inspect --format '{{.Name}}' edge >/dev/null ||
   die "no network edge on $CONTEXT: start Traefik first (edge/)"
-invoke read "Check that production's data volume exists on $CONTEXT" docker --context "$CONTEXT" volume inspect --format '{{.Name}}' "$DATA_VOLUME" >/dev/null ||
-  die "no volume $DATA_VOLUME on $CONTEXT: production's deploy.sh creates and fills it, staging only reads it"
+invoke read "Check that the staging's data volume exists on $CONTEXT" docker --context "$CONTEXT" volume inspect --format '{{.Name}}' "$DATA_VOLUME" >/dev/null ||
+  die "no volume $DATA_VOLUME on $CONTEXT: server/deploy/staging-data.sh creates and fills it"
 
 step "Build"
 commit_tree=$(mktemp -d)
@@ -101,9 +101,9 @@ invoke write "Build the image $IMAGE:$tag on $CONTEXT from the files of $commit"
 step "Start"
 allow_older=
 if [[ ${LCDG_ALLOW_OLDER_VERSION:-} == 1 ]]; then allow_older=--allow-older-version; fi
-invoke read "Check that $IMAGE:$tag would serve the version production's current.json names, without network, the data read-only" \
+invoke read "Check that $IMAGE:$tag would serve the version the current.json of $DATA_VOLUME names, without network, the data read-only" \
   docker --context "$CONTEXT" run --rm --network none --read-only --volume "$DATA_VOLUME:/data:ro" "$IMAGE:$tag" node server/src/checkData.ts ${allow_older:+"$allow_older"} ||
-  die "$IMAGE:$tag cannot serve production's current data version: the staging running stays (LCDG_ALLOW_OLDER_VERSION=1 accepts an older kept version)"
+  die "$IMAGE:$tag cannot serve the current version of $DATA_VOLUME: the staging running stays (LCDG_ALLOW_OLDER_VERSION=1 accepts an older kept version)"
 invoke write "Start $PROJECT on $CONTEXT with $IMAGE:$tag, removing the containers of services its compose file no longer names" \
   "${compose[@]}" up --detach --no-build --wait --wait-timeout 300 --remove-orphans
 invoke read "List the containers of $PROJECT" "${compose[@]}" ps
@@ -139,7 +139,7 @@ if invoke read "Run the live test of $commit against $ORIGIN" env LIVE_ORIGIN="$
 report "$live" "the live test of $commit against $ORIGIN"
 
 step "Summary"
-printf '%s runs %s (%s:%s) on the data of production, read-only.\n' "$ORIGIN" "$commit" "$IMAGE" "$tag"
+printf '%s runs %s (%s:%s) on the staging'"'"'s data, %s, read-only.\n' "$ORIGIN" "$commit" "$IMAGE" "$tag" "$DATA_VOLUME"
 printf 'Images of earlier staging deploys stay on %s: docker --context %s image ls %s\n' "$CONTEXT" "$CONTEXT" "$IMAGE"
 printf 'The render cache of %s, the volume %s, stays on %s, compose down included: docker --context %s volume rm %s once %s is down\n' \
   "$PROJECT" "$CACHE_VOLUME" "$CONTEXT" "$CONTEXT" "$CACHE_VOLUME" "$PROJECT"

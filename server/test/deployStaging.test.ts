@@ -1,91 +1,20 @@
 import assert from "node:assert/strict"
-import { execFile, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { after, test } from "node:test"
-import { promisify } from "node:util"
+import {
+  BRANCH_EDIT, type Call, callOf, CHECKOUT_EDIT, commitAll, entries, field, git, GIT_ENV, imageName, items, KEY, mountsOf, optional, PRODUCTION, PRODUCTION_DATA,
+  PRODUCTION_PROJECT, PROJECT, put, RECORD, type Repository, repository, scratch, SCRIPT, services, shown, STAGING, STAGING_ALL, STAGING_COMPOSE, STAGING_DATA,
+  STAGING_DATA_PROFILE, TOKEN, UNCOMMITTED, valueAfter,
+} from "./stagingFixture.ts"
 
-const SCRIPT = "server/deploy/deploy-staging.sh"
-const STAGING_COMPOSE = "server/deploy/docker-compose.staging.yml"
-const SOURCES = ["server/deploy/confirm.sh", SCRIPT, STAGING_COMPOSE] as const
-const sourceOf = (path: string) => readFile(new URL(`../../${path}`, import.meta.url), "utf8")
-const TOKEN = "tk_not_a_real_token"
-const KEY = "sk-ant-not-a-real-key-0123456789"
-const BUILT_FRONT = "the front npm run build writes"
-const CHECKOUT_EDIT = "# the staging compose file of the checkout's HEAD\n"
-const BRANCH_EDIT = "# a branch's own staging compose file\n"
-const UNCOMMITTED = "# edited in the checkout, never committed\n"
-
-type Call = { readonly tool: string; readonly args: readonly string[]; readonly token: string | null; readonly key: string | null; readonly tag: string | null; readonly liveOrigin: string | null }
-type Fake = { readonly volume?: "absent"; readonly checkData?: "fails"; readonly health?: "ready on the 4th read" | "never ready"; readonly robots?: "absent"; readonly live?: "fails" }
-
-const scratch = await mkdtemp(join(tmpdir(), "server-deploy-staging-"))
 after(() => rm(scratch, { recursive: true, force: true }))
 
-const GIT_ENV = {
-  PATH: process.env.PATH ?? "",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "test",
-  GIT_AUTHOR_EMAIL: "test@example.invalid",
-  GIT_COMMITTER_NAME: "test",
-  GIT_COMMITTER_EMAIL: "test@example.invalid",
-}
+const BUILT_FRONT = "the front npm run build writes"
 
-async function git(repo: string, ...args: readonly string[]): Promise<string> {
-  const { stdout } = await promisify(execFile)("git", ["-C", repo, ...args], { env: GIT_ENV })
-  return stdout.trim()
-}
-
-async function put(repo: string, path: string, content: string): Promise<void> {
-  await mkdir(dirname(join(repo, path)), { recursive: true })
-  await writeFile(join(repo, path), content)
-}
-
-async function commitAll(checkout: string, message: string): Promise<string> {
-  await git(checkout, "add", ".")
-  await git(checkout, "commit", "--quiet", "-m", message)
-  return git(checkout, "rev-parse", "HEAD")
-}
-
-type Repository = { readonly checkout: string; readonly beforeServer: string; readonly beforeStaging: string; readonly main: string; readonly branch: string; readonly head: string }
-
-// Origin's main: a commit older than server/, one older than the staging files, then this repository's; a branch on top of it with a
-// staging compose file of its own. The checkout is on a third branch of origin, whose staging compose file differs from both.
-async function repository(): Promise<Repository> {
-  const repo = await mkdtemp(join(scratch, "repo-"))
-  const checkout = join(repo, "checkout")
-  await git(repo, "init", "--quiet", "--bare", "--initial-branch=main", "origin.git")
-  await git(repo, "init", "--quiet", "--initial-branch=main", "checkout")
-  await git(checkout, "remote", "add", "origin", join(repo, "origin.git"))
-  await put(checkout, "docs/notes.md", "")
-  const beforeServer = await commitAll(checkout, "before server/")
-  for (const path of ["server/deploy/Dockerfile", "server/src/checkData.ts", "server/src/main.ts", "web/src/main.tsx"]) await put(checkout, path, path)
-  await put(checkout, "web/.gitignore", "dist\n")
-  const beforeStaging = await commitAll(checkout, "before staging")
-  for (const path of SOURCES) await put(checkout, path, await sourceOf(path))
-  await chmod(join(checkout, SCRIPT), 0o755)
-  const main = await commitAll(checkout, "staging")
-  await git(checkout, "push", "--quiet", "origin", "main")
-  await git(checkout, "switch", "--quiet", "-c", "branch")
-  await put(checkout, "server/src/main.ts", "on a branch")
-  await appendFile(join(checkout, STAGING_COMPOSE), BRANCH_EDIT)
-  const branch = await commitAll(checkout, "branch")
-  await git(checkout, "push", "--quiet", "origin", "branch")
-  await git(checkout, "switch", "--quiet", "-c", "staging", main)
-  await appendFile(join(checkout, STAGING_COMPOSE), CHECKOUT_EDIT)
-  const head = await commitAll(checkout, "the checkout's staging compose file")
-  await git(checkout, "push", "--quiet", "origin", "staging")
-  return { checkout, beforeServer, beforeStaging, main, branch, head }
-}
-
-const RECORD = `const { appendFileSync } = require("node:fs")
-const args = process.argv.slice(2)
-const env = name => process.env[name] ?? null
-appendFileSync(process.env.FAKE_LOG, JSON.stringify({ tool: require("node:path").basename(process.argv[1]), args, token: env("NTFY_TOKEN"), key: env("ANTHROPIC_API_KEY"), tag: env("LCDG_TAG"), liveOrigin: env("LIVE_ORIGIN") }) + "\\n")
-`
+type Fake = { readonly volume?: "absent"; readonly checkData?: "fails"; readonly health?: "ready on the 4th read" | "never ready"; readonly robots?: "absent"; readonly live?: "fails" }
 
 // On the build, the files of the context compose sends: the folder two levels above the compose file, as the file says.
 const FAKE_DOCKER = `#!/usr/bin/env node
@@ -124,19 +53,6 @@ else process.stdout.write("HTTP/2 200\\r\\ncontent-type: text/html\\r\\n" + (pro
 
 const FAKE_SLEEP = `#!/usr/bin/env node
 ${RECORD}`
-
-function isStrings(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(item => typeof item === "string")
-}
-
-function callOf(line: string): Call {
-  const parsed: unknown = JSON.parse(line)
-  assert.ok(typeof parsed === "object" && parsed !== null && "tool" in parsed && "args" in parsed && "token" in parsed && "key" in parsed && "tag" in parsed && "liveOrigin" in parsed, line)
-  const { tool, args, token, key, tag, liveOrigin } = parsed
-  assert.ok(typeof tool === "string" && isStrings(args) && (token === null || typeof token === "string") && (key === null || typeof key === "string"), line)
-  assert.ok((tag === null || typeof tag === "string") && (liveOrigin === null || typeof liveOrigin === "string"), line)
-  return { tool, args, token, key, tag, liveOrigin }
-}
 
 type Build = { readonly context: string; readonly files: ReadonlyMap<string, string> }
 
@@ -196,52 +112,13 @@ async function deployStaging(checkout: string, args: readonly string[], fake: Fa
 }
 
 const docker = (calls: readonly Call[]) => calls.filter(call => call.tool === "docker").map(call => call.args.join(" "))
-const valueAfter = (args: readonly string[], option: string) => args[args.indexOf(option) + 1] ?? ""
 
-// As the script's shell_words shows a command.
-const shown = (args: readonly string[]) => args.map(arg => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`)).join(" ")
-
-async function resolved(file: string): Promise<unknown> {
-  // DOCKER_HOST leads nowhere: compose resolves the file alone, whichever Docker context is current.
-  const { stdout } = await promisify(execFile)("docker", ["compose", "-f", new URL(`../deploy/${file}`, import.meta.url).pathname, "config", "--format", "json"], {
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", DOCKER_HOST: "unix:///nonexistent.sock", NTFY_TOKEN: TOKEN, ANTHROPIC_API_KEY: KEY, LCDG_TAG: "0123456789ab" },
-  })
-  return JSON.parse(stdout)
-}
-
-const STAGING = await resolved("docker-compose.staging.yml")
-const PRODUCTION = await resolved("docker-compose.yml")
-
-function field(value: unknown, ...path: readonly string[]): unknown {
-  return path.reduce<unknown>((inner, key) => {
-    assert.ok(typeof inner === "object" && inner !== null && key in inner, `no ${key} in ${JSON.stringify(inner)}`)
-    return new Map<string, unknown>(Object.entries(inner)).get(key)
-  }, value)
-}
-
-const optional = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null ? new Map<string, unknown>(Object.entries(value)).get(key) : undefined)
-
-function entries(value: unknown): readonly (readonly [string, unknown])[] {
-  assert.ok(typeof value === "object" && value !== null, JSON.stringify(value))
-  return Object.entries(value)
-}
-
-function items(value: unknown): readonly unknown[] {
-  assert.ok(Array.isArray(value), JSON.stringify(value))
-  return value
-}
-
-const services = (config: unknown) => entries(field(config, "services"))
 const labelsOf = (service: unknown) => new Map(entries(typeof service === "object" && service !== null && "labels" in service ? service.labels : {}).map(([key, value]) => [key, String(value)]))
 const labels = (config: unknown) => new Map(services(config).flatMap(([, service]) => [...labelsOf(service)]))
 const traefikNames = (config: unknown) => new Set([...labels(config).keys()].flatMap(key => /^traefik\.http\.(routers|middlewares|services)\.([^.]+)\./.exec(key)?.slice(1, 3).join(" ") ?? []))
-const imageName = (service: unknown) => String(field(service, "image")).replace(/:[^:/]*$/, "")
-const PROJECT = String(field(STAGING, "name"))
-const PRODUCTION_PROJECT = String(field(PRODUCTION, "name"))
 const ORIGIN = String(field(STAGING, "services", "lcdg-staging-server", "environment", "PUBLIC_ORIGIN"))
-const DATA_VOLUME = String(field(PRODUCTION, "volumes", "data", "name"))
 
-test("the staging shares no name with production on the box, but production's data volume: project, services, images, volumes, networks, Traefik routers, middlewares and services; its routers use only its own, and production routes none of its hosts", () => {
+test("the staging shares no name with production on the box, but production's data volume: project, services, images, volumes, networks, Traefik routers, middlewares and services, those of the data profile included; its routers use only its own, and production routes none of its hosts", () => {
   assert.notEqual(PROJECT, PRODUCTION_PROJECT)
   const names = (config: unknown) => ({
     services: new Set(services(config).map(([name]) => name)),
@@ -250,15 +127,15 @@ test("the staging shares no name with production on the box, but production's da
     networks: new Set(entries(field(config, "networks")).flatMap(([, network]) => (optional(network, "external") === true ? [] : [String(field(network, "name"))]))),
     traefik: traefikNames(config),
   })
-  const [staging, production] = [names(STAGING), names(PRODUCTION)]
+  const [staging, production] = [names(STAGING_ALL), names(PRODUCTION)]
   for (const kind of ["services", "images", "volumes", "networks", "traefik"] as const) {
     assert.ok(staging[kind].size > 0, kind)
-    assert.deepEqual([...staging[kind]].filter(name => production[kind].has(name)), kind === "volumes" ? [DATA_VOLUME] : [], kind)
+    assert.deepEqual([...staging[kind]].filter(name => production[kind].has(name)), kind === "volumes" ? [PRODUCTION_DATA] : [], kind)
   }
-  const hosts = new Set([...labels(STAGING)].flatMap(([key, rule]) => (key.endsWith(".rule") ? Array.from(rule.matchAll(/Host\(`([^`]*)`\)/g), ([, host = ""]) => host) : [])))
+  const hosts = new Set([...labels(STAGING_ALL)].flatMap(([key, rule]) => (key.endsWith(".rule") ? Array.from(rule.matchAll(/Host\(`([^`]*)`\)/g), ([, host = ""]) => host) : [])))
   assert.deepEqual([...hosts], [new URL(ORIGIN).host])
   assert.deepEqual([...labels(PRODUCTION)].filter(([key, rule]) => key.endsWith(".rule") && [...hosts].some(host => rule.includes(`\`${host}\``))), [])
-  const used = [...labels(STAGING)].flatMap(([key, value]) => {
+  const used = [...labels(STAGING_ALL)].flatMap(([key, value]) => {
     const [, kind] = /^traefik\.http\.routers\.[^.]+\.(middlewares|service)$/.exec(key) ?? []
     return kind === undefined ? [] : value.split(",").map(name => `${kind === "service" ? "services" : kind} ${name}`)
   })
@@ -266,34 +143,47 @@ test("the staging shares no name with production on the box, but production's da
   assert.deepEqual(used.filter(name => !staging.traefik.has(name)), [])
 })
 
-test("the staging reads production's data volume read-only, from read-only containers without capabilities, and never declares it its own", () => {
-  assert.deepEqual([field(STAGING, "volumes", "data", "name"), field(STAGING, "volumes", "data", "external")], [DATA_VOLUME, true])
-  const dataMounts = services(STAGING).flatMap(([, service]) => items(optional(service, "volumes") ?? []).filter(mount => field(mount, "source") === "data"))
-  assert.ok(dataMounts.length > 0)
-  for (const mount of dataMounts) assert.equal(field(mount, "read_only"), true, JSON.stringify(mount))
-  for (const [name, service] of services(STAGING)) {
+const volumeNamed = (config: unknown, mount: unknown) => String(field(config, "volumes", String(field(mount, "source")), "name"))
+
+test("the staging serves its own data volume read-only, reads production's only read-only and without network, to copy it, declares neither as its own, and runs every container read-only without capabilities", () => {
+  assert.notEqual(STAGING_DATA, PRODUCTION_DATA)
+  for (const volume of entries(field(STAGING_ALL, "volumes")).map(([, volume]) => volume).filter(volume => [STAGING_DATA, PRODUCTION_DATA].includes(String(field(volume, "name"))))) {
+    assert.equal(field(volume, "external"), true, JSON.stringify(volume))
+  }
+  const started = services(STAGING).flatMap(([, service]) => mountsOf(service).map(mount => [volumeNamed(STAGING, mount), optional(mount, "read_only") === true]))
+  assert.deepEqual(started.filter(([name]) => name === STAGING_DATA || name === PRODUCTION_DATA), [[STAGING_DATA, true]])
+  const readers = services(STAGING_ALL).filter(([, service]) => mountsOf(service).some(mount => volumeNamed(STAGING_ALL, mount) === PRODUCTION_DATA))
+  assert.ok(readers.length > 0)
+  for (const [name, service] of readers) {
+    for (const mount of mountsOf(service).filter(mount => volumeNamed(STAGING_ALL, mount) === PRODUCTION_DATA)) assert.equal(field(mount, "read_only"), true, name)
+    assert.equal(optional(service, "network_mode"), "none", name)
+  }
+  for (const [name, service] of services(STAGING_ALL)) {
     assert.equal(field(service, "read_only"), true, name)
     assert.deepEqual(field(service, "cap_drop"), ["ALL"], name)
   }
 })
 
-test("the staging runs no pipeline, and none of its containers gets the ntfy token or the Anthropic key, even when compose is given them", () => {
+test("the staging's pipeline runs only in the data profile, never with what up starts: never its scheduler nor a mirror, so no ntfy, without the ntfy token or the Anthropic key even when compose is given them, without new cutouts, at a lower CPU weight than production's pipeline", () => {
   const dockerfileOf = (service: unknown) => {
     const build = optional(service, "build")
     return build === undefined ? [] : [String(field(build, "dockerfile"))]
   }
-  const images = new Set(services(STAGING).map(([, service]) => imageName(service)))
-  const dockerfiles = services(STAGING).flatMap(([, service]) => dockerfileOf(service))
-  assert.equal(images.size, 1)
-  assert.deepEqual(dockerfiles, ["server/deploy/Dockerfile"])
-  const server = imageName(field(PRODUCTION, "services", "lcdg-server"))
-  const pipelines = services(PRODUCTION).filter(([, service]) => imageName(service) !== server)
-  assert.ok(pipelines.length > 0, "production's pipeline")
-  for (const [name, pipeline] of pipelines) {
-    assert.ok(!images.has(imageName(pipeline)), name)
-    assert.ok(dockerfileOf(pipeline).every(dockerfile => !dockerfiles.includes(dockerfile)), name)
+  assert.deepEqual(new Set(services(STAGING).map(([, service]) => imageName(service))).size, 1)
+  assert.deepEqual(services(STAGING).flatMap(([, service]) => dockerfileOf(service)), ["server/deploy/Dockerfile"])
+  const productionPipeline = field(PRODUCTION, "services", "lcdg-pipeline")
+  const pipelineImages = new Set(services(STAGING_ALL).flatMap(([, service]) => (dockerfileOf(service).includes(String(field(field(productionPipeline, "build"), "dockerfile"))) ? [imageName(service)] : [])))
+  assert.equal(pipelineImages.size, 1)
+  const pipelines = services(STAGING_ALL).filter(([, service]) => pipelineImages.has(imageName(service)))
+  for (const [name, service] of pipelines) {
+    assert.deepEqual(field(service, "profiles"), [STAGING_DATA_PROFILE], name)
+    const command = items(field(service, "command")).map(String)
+    assert.ok(command.every(arg => !/scheduled|scheduler|push-to-remote/.test(arg)), name)
+    assert.ok(command.includes("src/main.ts") === command.includes("--skip-new-cutouts"), name)
+    assert.ok(Number(field(service, "cpu_shares")) < Number(field(productionPipeline, "cpu_shares")), name)
   }
-  const text = JSON.stringify(STAGING)
+  assert.ok(pipelines.some(([, service]) => items(field(service, "command")).includes("src/main.ts")), "a service runs the pipeline")
+  const text = JSON.stringify(STAGING_ALL)
   assert.ok(!text.includes(TOKEN) && !text.includes(KEY) && !text.includes("NTFY_TOKEN") && !text.includes("ANTHROPIC_API_KEY"))
 })
 
@@ -410,7 +300,7 @@ test("a commit any branch of origin holds deploys from its own files, not the ch
   }
 })
 
-test("the staging deploy names only the staging project, through the staging compose file, whose start removes the containers of services the file no longer names, and never a volume but production's data, read-only, nor the pipeline", { timeout: 60_000 }, async () => {
+test("the staging deploy names only the staging project, through the staging compose file, whose start removes the containers of services the file no longer names, and never a volume but the staging's data, read-only, nor the pipeline", { timeout: 60_000 }, async () => {
   const { checkout } = await repository()
   const { status, stderr, calls } = await deployStaging(checkout, ["--yes"])
   assert.equal(status, 0, stderr)
@@ -425,7 +315,7 @@ test("the staging deploy names only the staging project, through the staging com
     }
     assert.ok(!args.includes("-p") && !args.includes("-f") && !args.includes(PRODUCTION_PROJECT), line)
     assert.doesNotMatch(line, /pipeline|docker-compose\.yml|(^| )volume (?!inspect)|(^| )(down|rm|rmi|prune)( |$)/, line)
-    for (const [index, arg] of args.entries()) if (arg === "--volume") assert.equal(args[index + 1], `${DATA_VOLUME}:/data:ro`, line)
+    for (const [index, arg] of args.entries()) if (arg === "--volume") assert.equal(args[index + 1], `${STAGING_DATA}:/data:ro`, line)
   }
 })
 
@@ -462,15 +352,15 @@ test("every docker command is shown with its values before it runs, and only the
   assert.deepEqual(writes, [["build"], ["up"]])
 })
 
-test("a staging deploy stops before it starts anything when production's data volume is missing, or when the new image cannot serve production's current data, checked without network and read-only, strictly unless LCDG_ALLOW_OLDER_VERSION=1", { timeout: 60_000 }, async () => {
+test("a staging deploy stops before it starts anything when the staging's data volume is missing, or when the new image cannot serve its current data, checked without network and read-only, strictly unless LCDG_ALLOW_OLDER_VERSION=1", { timeout: 60_000 }, async () => {
   const { checkout } = await repository()
   const missing = await deployStaging(checkout, ["--yes"], { volume: "absent" })
   assert.equal(missing.status, 1)
-  assert.match(missing.stderr, new RegExp(`no volume ${DATA_VOLUME} on abysshopper`))
+  assert.match(missing.stderr, new RegExp(`no volume ${STAGING_DATA} on abysshopper`))
   assert.deepEqual(missing.calls.filter(call => ["build", "up", "run"].some(command => call.args.includes(command))), [])
   const unreadable = await deployStaging(checkout, ["--yes"], { checkData: "fails" })
   assert.equal(unreadable.status, 1)
-  assert.match(unreadable.stderr, /cannot serve production's current data version: the staging running stays/)
+  assert.match(unreadable.stderr, new RegExp(`cannot serve the current version of ${STAGING_DATA}: the staging running stays`))
   assert.ok(unreadable.calls.some(call => call.args.at(-1) === "build"))
   assert.deepEqual(unreadable.calls.filter(call => call.args.includes("up")), [])
   for (const [env, flag] of [[{}, false], [{ LCDG_ALLOW_OLDER_VERSION: "0" }, false], [{ LCDG_ALLOW_OLDER_VERSION: "1" }, true]] as const) {
