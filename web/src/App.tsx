@@ -15,6 +15,9 @@ import type { Order, Screen } from "./forms/form.ts"
 import { mapRatio } from "./forms/map.ts"
 import { arrange, FORMS, picksOf } from "./forms/registry.ts"
 import { FigureControls } from "./layout/FigureControls.tsx"
+import { PhotosSwitch } from "./layout/PhotosSwitch.tsx"
+import { WholeViewPill } from "./layout/WholeViewPill.tsx"
+import { wholeViewLabel } from "./layout/wholeView.ts"
 import type { ZoomControl, ZoomInput } from "./layout/PanZoomSvg.tsx"
 import { Stage, type Locate } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
@@ -495,7 +498,8 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const panelOutOfView = panelDeputy === undefined ? null : outOfView(panelDeputy, sitting, vote)
   const colorsVote = colored.reading.source.kind === "vote"
   const outcome = chrome.kind === "capture" && voteView.status === "ready" ? voteView.labels.result[voteView.read.vote.result] : null
-  const layoutGlyph = FORMS[staged.arrangement?.form ?? HEMICYCLE.form].glyph
+  const drawnForm = staged.arrangement?.form ?? HEMICYCLE.form
+  const layoutGlyph = FORMS[drawnForm].glyph
   const folded = side !== "open"
   const classes = ["app", selected && "panel-open", !phone && folded && "side-folded"].filter(Boolean).join(" ")
   const openSheet = selected !== null && panelDeputy ? { name: `${panelDeputy.first_name} ${panelDeputy.last_name}`, onClose: close } : null
@@ -574,6 +578,16 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     />
   )
 
+  const photosSwitch = <PhotosSwitch on={showPhotos} onToggle={togglePhotos} />
+  const wholePill = (
+    <WholeViewPill
+      label={wholeViewLabel(drawnForm)}
+      shown={zoomedIn}
+      beside={phone ? null : { controls: controlsRef, legendLeft: block?.legend.left ?? null }}
+      onWhole={() => zoomControl.current?.whole(figureCenter())}
+    />
+  )
+
   if (chrome.kind === "capture")
     return (
       <div className="app">
@@ -620,6 +634,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
           box={chosenBox}
           asking={askNote(pending)}
           ask={voteAsk}
+          share={<ShareButton target={shareTarget} embed={viewEmbedCode} />}
           footer={footer}
           onPick={pickVote}
           onDrop={clearVote}
@@ -629,16 +644,14 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
       )}
       <main className="stage">
         {stage}
+        {phone && <div className="whole-view-rail">{wholePill}</div>}
         <FigureControls
           controlsRef={controlsRef}
           help={hint && selected === null ? (touchOnly || phone ? "touch" : "mouse") : null}
-          zoomedIn={zoomedIn}
-          photos={showPhotos}
-          embedCode={phone ? null : viewEmbedCode}
-          onPhotos={togglePhotos}
+          photos={phone && photosSwitch}
           onZoom={zoomBy}
-          onWhole={() => zoomControl.current?.whole(figureCenter())}
         />
+        {!phone && wholePill}
         {!phone && (
           <div className="block-texts">
             <div className="block-zoom" ref={textsRef} onFocus={revealFocused}>
@@ -646,7 +659,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
                 <div ref={phraseRef}>{phraseBar}</div>
               </div>
               <div className="block-legend" data-obstacle="" style={block ? { left: block.legend.left, top: block.legend.top, scale: `${block.scale}` } : UNPLACED}>
-                <div ref={legendRef}>
+                <div className="block-legend-body" ref={legendRef}>
                   {sideLegend && (
                     <SideLegend
                       key={`${sourceKey(colored.reading.source)} ${vote?.vote.id ?? ""}`}
@@ -657,15 +670,20 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
                       onLight={setLegendLit}
                     />
                   )}
+                  <div className="legend-foot" data-legend-foot="">
+                    {photosSwitch}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         )}
-        <div className="stage-bottom" data-overlay="">
-          {phone && voteHeader}
-          {phone && legend}
-        </div>
+        {phone && (
+          <div className="stage-bottom" data-overlay="">
+            {voteHeader}
+            {legend}
+          </div>
+        )}
       </main>
       {phone ? (
         <PhoneBottom
@@ -685,7 +703,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
               asking={askNote(pending)}
               ask={voteAsk}
               search={search({ kind: "phone", figure: { drawn: id => sitting.byId.has(id), onSee: () => moveSheet("figure") } })}
-              share={<ShareButton target={shareTarget} />}
+              share={<ShareButton target={shareTarget} embed={null} />}
               footer={footer}
               onMove={moveSheet}
               onPick={pickVote}

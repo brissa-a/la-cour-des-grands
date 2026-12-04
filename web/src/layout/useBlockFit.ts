@@ -40,9 +40,13 @@ export function useBlockFit(enabled: boolean, ratio: number, zoomedIn: boolean, 
 
 const NOTHING: Measured = { fit: null, phraseHeight: 0 }
 
+// Each of the controls is an obstacle of its own, so that the legend's foot may come down beside the zoom buttons under the help.
 function measureFit(svg: SVGSVGElement, phrase: HTMLElement, legend: HTMLElement, controls: HTMLElement, ratio: number, held: Fit | null): Measured {
   const overlays = [...document.querySelectorAll("[data-overlay]")].map(overlay => overlay.getBoundingClientRect())
-  const obstacles = [controls, ...document.querySelectorAll("[data-above-stage]")].map(obstacle => obstacle.getBoundingClientRect())
+  const obstacles = [...controls.children, ...document.querySelectorAll("[data-above-stage]")].map(obstacle => obstacle.getBoundingClientRect())
   const phraseHeight = phrase.offsetHeight
-  return { fit: blockOnStage(svg.getBoundingClientRect(), overlays, { ratio, phraseHeight, legendHeight: legend.offsetHeight }, obstacles, held), phraseHeight }
+  const legendHeight = legend.offsetHeight
+  const foot = legend.querySelector<HTMLElement>("[data-legend-foot]")
+  const measures = { ratio, phraseHeight, legendHeight, ...(foot && { legendFoot: { width: foot.offsetWidth, height: legendHeight - foot.offsetTop } }) }
+  return { fit: blockOnStage(svg.getBoundingClientRect(), overlays, measures, obstacles, held), phraseHeight }
 }

@@ -21,6 +21,7 @@ type Props = {
   box: VoteBox
   asking: string | null
   ask: number
+  share: ReactNode
   footer: ReactNode
   onPick: (vote: Vote) => void
   onDrop: () => void
@@ -30,7 +31,7 @@ type Props = {
 
 type FocusAfterFold = "pill" | "panel"
 
-export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box, asking, ask, footer, onPick, onDrop, onRetry, onFold }: Props) {
+export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box, asking, ask, share, footer, onPick, onDrop, onRetry, onFold }: Props) {
   const [query, setQuery] = useState("")
   const lists = useVoteLists(index, kept)
   const { state, load } = useVoteFinder(finder)
@@ -154,6 +155,7 @@ export function VotesPanel({ folded, index, finder, voteCount, chosen, kept, box
           )}
         </div>
         <ChosenVote box={box} onDrop={onDrop} onRetry={onRetry} onChoose={focusSearch} />
+        {share}
         {asking && <p className="votes-ask">{asking}</p>}
         <VoteLists lists={lists} chosen={chosen} onPick={onPick} />
         {footer}

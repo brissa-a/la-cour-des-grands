@@ -137,7 +137,7 @@ function share(start: number, end: number, areaStart: number, areaEnd: number): 
   return (start - areaStart) / (areaEnd - areaStart - (end - start))
 }
 
-test("while the figure is zoomed the block stays where it was, though the controls grow by Vue entière", () => {
+test("while the figure is zoomed the block stays where it was, though the controls change", () => {
   const before = fitted(WIDE_STAGE, CONTROLS, null)
   assert.notDeepEqual(fitted(WIDE_STAGE, CONTROLS_ZOOMED, null).block, before.block)
   assert.deepEqual(fitted(WIDE_STAGE, CONTROLS_ZOOMED, before), before)
@@ -197,6 +197,32 @@ test("a block whose legend would meet the controls under it slides up, at the sa
     phrase: { left: 0, top: 57, width: 840 },
     legend: { left: 860, top: 145 },
   })
+})
+
+test("a legend's foot narrower than its rows may come down beside the controls, its rows keeping 8 px over them", () => {
+  const area = { left: 0, top: 0, right: 1100, bottom: 800 }
+  const centred = fitBlock({ area, ...TALL }, [])
+  const zoomButtons = { left: 1040, top: 470, right: 1076, bottom: 640 }
+  assert.deepEqual(centred.legend, { left: 860, top: 164 })
+  assert.notDeepEqual(fitBlock({ area, ...TALL }, [zoomButtons]), centred)
+  const footed = (width: number, height: number) => fitBlock({ area, ...TALL, legendFoot: { width, height } }, [zoomButtons])
+  assert.deepEqual(footed(164, 40), centred)
+  assert.deepEqual(footed(164, 24), centred)
+  assert.notDeepEqual(footed(164, 23), centred)
+  assert.deepEqual(footed(172, 40), centred)
+  assert.notDeepEqual(footed(173, 40), centred)
+})
+
+test("a shrunk block shrinks its legend's foot with it", () => {
+  const area = { left: 0, top: 0, right: 900, bottom: 540 }
+  const measures = { ratio: 1.5, phraseHeight: 76, legendHeight: 520 }
+  const shrunk = fitBlock({ area, ...measures }, [])
+  assert.ok(shrunk.scale < 1, JSON.stringify(shrunk))
+  const rowsBottom = (footHeight: number) => shrunk.legend.top + shrunk.scale * (measures.legendHeight - footHeight - 8)
+  const footLeft = shrunk.legend.left
+  const under = (footHeight: number, footWidth: number) => ({ left: footLeft + shrunk.scale * footWidth + 8, top: rowsBottom(footHeight) + 8, right: 900, bottom: 540 })
+  assert.deepEqual(fitBlock({ area, ...measures, legendFoot: { width: 164, height: 60 } }, [under(60, 164)]), shrunk)
+  assert.notDeepEqual(fitBlock({ area, ...measures }, [under(60, 164)]), shrunk)
 })
 
 test("a block slides sideways when sliding up or down cannot clear an obstacle as tall as the area", () => {

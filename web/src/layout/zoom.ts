@@ -13,7 +13,7 @@ export const STEP_MS = 250
 
 const MOST = 20
 const PHONE_LEAST = 0.5
-// The glides end on their scale up to rounding, which must not leave "Vue entière" offered at the whole view.
+// The glides end on their scale up to rounding, which must not leave the pill to see the whole figure again offered at the whole view.
 const SETTLED = 1e-3
 const ORIGIN = { x: 0, y: 0 }
 

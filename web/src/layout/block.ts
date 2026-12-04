@@ -17,11 +17,15 @@ const CENTRED = { x: 0.5, y: 0.5 }
 
 export const MARGIN: Clearance = { x: 16, y: 16 }
 
+// What ends the legend narrower than its rows, measured from its top to the legend's bottom.
+export type LegendFoot = { readonly width: number; readonly height: number }
+
 export type BlockInputs = {
   readonly area: Rect
   readonly ratio: number
   readonly phraseHeight: number
   readonly legendHeight: number
+  readonly legendFoot?: LegendFoot
 }
 
 export type Measures = Omit<BlockInputs, "area">
@@ -131,11 +135,15 @@ function placed({ scale, figureWidth, figureHeight, above, width, height }: Size
   }
 }
 
-function partsOf({ scale, figure, phrase, legend }: Block, { phraseHeight, legendHeight }: BlockInputs): readonly Rect[] {
+// As in the mockup (v17), a narrow foot may come down beside an obstacle its rows would meet, such as the zoom buttons.
+function partsOf({ scale, figure, phrase, legend }: Block, { phraseHeight, legendHeight, legendFoot }: BlockInputs): readonly Rect[] {
+  const bottom = legend.top + scale * legendHeight
+  const rowsBottom = legendFoot ? bottom - scale * (legendFoot.height + PAD) : bottom
   return [
     { left: phrase.left, top: phrase.top, right: figure.right, bottom: phrase.top + scale * phraseHeight },
     figure,
-    { left: legend.left, top: legend.top, right: legend.left + scale * LEGEND_WIDTH, bottom: legend.top + scale * legendHeight },
+    { left: legend.left, top: legend.top, right: legend.left + scale * LEGEND_WIDTH, bottom: rowsBottom },
+    ...(legendFoot ? [{ left: legend.left, top: rowsBottom, right: legend.left + scale * legendFoot.width, bottom }] : []),
   ]
 }
 
