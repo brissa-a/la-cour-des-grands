@@ -24,3 +24,17 @@ export function pillCentre(stage: Span, besideLefts: readonly number[], width: n
   const free = Math.min(stage.right - MARGIN, ...besideLefts) - GAP
   return Math.max(stage.left + MARGIN + half, Math.min((stage.left + stage.right) / 2, free - half))
 }
+
+// `controlLefts` are measured in the page, `legendLeft` in the stage, as the block is placed.
+export type PillMeasures = {
+  readonly stageLeft: number
+  readonly stageWidth: number
+  readonly controlLefts: readonly number[]
+  readonly legendLeft: number | null
+  readonly width: number
+}
+
+export function pillCentreOnStage({ stageLeft, stageWidth, controlLefts, legendLeft, width }: PillMeasures): number {
+  const controls = controlLefts.map(left => left - stageLeft)
+  return pillCentre({ left: 0, right: stageWidth }, legendLeft === null ? controls : [...controls, legendLeft], width)
+}

@@ -180,6 +180,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const phraseRef = useRef<HTMLDivElement>(null)
   const legendRef = useRef<HTMLDivElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
+  const pillRef = useRef<HTMLButtonElement>(null)
   const textsRef = useRef<HTMLDivElement>(null)
   const zoomControl = useRef<ZoomControl>(null)
   const locator = useRef<Locate>(null)
@@ -351,8 +352,9 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
     const stage = svgRef.current?.getBoundingClientRect()
     const controls = controlsRef.current?.getBoundingClientRect()
     if (!stage || !controls) return null
+    const pill = pillRef.current?.getBoundingClientRect()
     const overlays = [...document.querySelectorAll("[data-overlay], [data-above-stage]")].map(overlay => overlay.getBoundingClientRect())
-    return { stage, fixed: [controls, ...overlays] }
+    return { stage, fixed: [controls, ...(pill ? [pill] : []), ...overlays] }
   }
 
   const revealFocused = ({ target }: FocusEvent) => {
@@ -581,6 +583,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const photosSwitch = <PhotosSwitch on={showPhotos} onToggle={togglePhotos} />
   const wholePill = (
     <WholeViewPill
+      pillRef={pillRef}
       label={wholeViewLabel(drawnForm)}
       shown={zoomedIn}
       beside={phone ? null : { controls: controlsRef, legendLeft: block?.legend.left ?? null }}

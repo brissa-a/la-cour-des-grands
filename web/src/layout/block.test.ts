@@ -221,7 +221,9 @@ test("a shrunk block shrinks its legend's foot with it", () => {
   const rowsBottom = (footHeight: number) => shrunk.legend.top + shrunk.scale * (measures.legendHeight - footHeight - 8)
   const footLeft = shrunk.legend.left
   const under = (footHeight: number, footWidth: number) => ({ left: footLeft + shrunk.scale * footWidth + 8, top: rowsBottom(footHeight) + 8, right: 900, bottom: 540 })
-  assert.deepEqual(fitBlock({ area, ...measures, legendFoot: { width: 164, height: 60 } }, [under(60, 164)]), shrunk)
+  const footed = { area, ...measures, legendFoot: { width: 164, height: 60 } }
+  assert.deepEqual(fitBlock(footed, [under(60, 164)]), shrunk)
+  assert.notDeepEqual(fitBlock(footed, [{ ...under(60, 164), top: under(60, 164).top - 1 }]), shrunk)
   assert.notDeepEqual(fitBlock({ area, ...measures }, [under(60, 164)]), shrunk)
 })
 

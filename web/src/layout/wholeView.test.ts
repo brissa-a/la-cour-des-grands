@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { pillCentre, wholeViewLabel } from "./wholeView.ts"
+import { pillCentre, pillCentreOnStage, wholeViewLabel } from "./wholeView.ts"
 
 test("the pill names the whole of the layout drawn", () => {
   assert.equal(wholeViewLabel("hemicycle"), "Revoir tout l'hémicycle")
@@ -30,4 +30,11 @@ test("the pill keeps 8 px from the stage's right margin when the stage is too na
 test("the pill keeps 16 px from the stage's left side, even over what is beside it", () => {
   assert.equal(pillCentre(STAGE, [200], 200), 116)
   assert.equal(pillCentre({ left: 50, right: 900 }, [200], 200), 166)
+})
+
+test("the controls, measured in the page, are taken in the stage beside the left panel, and the legend's column as placed in the stage", () => {
+  const besidePanel = { stageLeft: 320, stageWidth: 900, legendLeft: null, width: 200 }
+  assert.equal(pillCentreOnStage({ ...besidePanel, controlLefts: [] }), 450)
+  assert.equal(pillCentreOnStage({ ...besidePanel, controlLefts: [1120, 820] }), 392)
+  assert.equal(pillCentreOnStage({ ...besidePanel, controlLefts: [1120], legendLeft: 500 }), 392)
 })
