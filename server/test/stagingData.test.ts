@@ -108,6 +108,24 @@ test("a copy taken while production's pipeline holds its lock leaves no data roo
   assert.deepEqual(await tree(staging.root), await tree(production))
 })
 
+test("a copy that cannot read a file of production's data root leaves no data root, and a later one copies it whole once it can", async () => {
+  const production = await productionData()
+  const staging = await stagingDirs()
+  await mkdir(staging.root, { recursive: true })
+  const unreadable = join(production, "v2", VERSION, "votes.csv")
+  await writeFile(unreadable, "votes")
+  await chmod(unreadable, 0o000)
+  const cut = copy(production, staging)
+  assert.equal(cut.status, 1, cut.stdout)
+  assert.match(cut.stderr, /could not read the whole of .*\/v2: nothing copied/)
+  assert.deepEqual(await readdir(staging.root), [])
+  assert.deepEqual(await readdir(staging.photos).catch(() => []), [])
+  await chmod(unreadable, 0o444)
+  const later = copy(production, staging)
+  assert.equal(later.status, 0, later.stderr)
+  assert.deepEqual(await tree(staging.root), await tree(production))
+})
+
 test("a second copy changes nothing in a data root already copied, which the staging pipeline has written since", async () => {
   const production = await productionData()
   const staging = await stagingDirs()
@@ -150,7 +168,8 @@ type Fake = {
   readonly volume?: "absent"
   readonly copied?: "yes"
   readonly freeKb?: number
-  readonly pipeline?: number
+  readonly pipeline?: readonly [number, ...number[]]
+  readonly running?: string
 }
 
 const DATA_KB = 141_000
@@ -173,7 +192,14 @@ if (line.includes("volume ls")) process.stdout.write((process.env.FAKE_VOLUME ==
 if (line.endsWith("ls -A /data")) process.stdout.write(process.env.FAKE_COPIED === "yes" ? ".partial\\nv2\\n" : "v2-old\\n")
 if (line.includes("du -sk /from")) process.stdout.write("${DATA_KB}\\t/from\\nFilesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/sda2 243450236 70000000 " + process.env.FAKE_FREE_KB + " 31% /from\\n")
 if (args.at(-1) === "lcdg-staging-data-copy") writeFileSync(process.env.FAKE_COPY, readFileSync(0))
-if (args.at(-1) === "lcdg-staging-pipeline" && args.includes("run")) process.exit(Number(process.env.FAKE_PIPELINE))
+const isPipelineRun = call => call.args.at(-1) === "lcdg-staging-pipeline" && call.args.includes("run")
+if (isPipelineRun({ args })) {
+  const runs = readFileSync(process.env.FAKE_LOG, "utf8").split("\\n").filter(Boolean).map(JSON.parse).filter(isPipelineRun).length
+  const codes = process.env.FAKE_PIPELINE.split(",")
+  process.exit(Number(codes[Math.min(runs, codes.length) - 1]))
+}
+if (args.includes("ps")) process.stdout.write(process.env.FAKE_RUNNING)
+if (line.endsWith("cat /data/v2/.lock")) process.stdout.write('{"pid":1,"host":"4f2a9c1b7e30","since":"2026-12-04T03:00:00.000Z"}\\n')
 if (args.includes("--input-type=module-typescript")) {
   const report = require("node:child_process").spawnSync(process.execPath, ["--input-type=module-typescript", "-", process.env.FAKE_DATA_ROOT], { input: readFileSync(0), stdio: ["pipe", "inherit", "inherit"] })
   process.exit(report.status)
@@ -207,7 +233,8 @@ async function stagingData(checkout: string, args: readonly string[], fake: Fake
       FAKE_VOLUME: fake.volume ?? "",
       FAKE_COPIED: fake.copied ?? "",
       FAKE_FREE_KB: String(fake.freeKb ?? 150_000_000),
-      FAKE_PIPELINE: String(fake.pipeline ?? 0),
+      FAKE_PIPELINE: (fake.pipeline ?? [0]).join(","),
+      FAKE_RUNNING: fake.running ?? "",
     },
     stdio: ["ignore", "pipe", "pipe"],
   })
@@ -303,10 +330,11 @@ test("a first run builds the pipeline from the commit's files with this checkout
   assert.match(stdout, /constituencies\/map\.geojson: absent/)
 })
 
-test("staging-data.sh, whether the staging's data volume is missing, empty or copied, never mounts production's data but read-only, reads only read-only and without network, never names production's project nor removes anything, and the ntfy token and the Anthropic key reach no command", { timeout: 60_000 }, async () => {
+test("staging-data.sh, whether the staging's data volume is missing, empty, copied or locked by a killed run, never mounts production's data but read-only, reads only read-only and without network, never names production's project nor removes anything but the staging's stale lock, and the ntfy token and the Anthropic key reach no command", { timeout: 60_000 }, async () => {
   const { checkout } = await repository()
-  const runs = await Promise.all(([{ volume: "absent" }, {}, { copied: "yes" }] as const).map(fake => stagingData(checkout, ["--yes", "main"], fake)))
+  const runs = await Promise.all(([{ volume: "absent" }, {}, { copied: "yes" }, { copied: "yes", pipeline: [4, 0] }] as const).map(fake => stagingData(checkout, ["--yes", "main"], fake)))
   assert.ok(runs.some(({ calls }) => calls.some(call => call.args.join(" ").endsWith("ls -A /data"))))
+  assert.ok(runs.some(({ calls }) => named(calls, "rm").length > 0))
   for (const { status, stderr, calls } of runs) {
     assert.equal(status, 0, stderr)
     for (const call of calls) assert.deepEqual([call.token, call.key], [null, null], `${call.tool} ${call.args.join(" ")}`)
@@ -314,10 +342,11 @@ test("staging-data.sh, whether the staging's data volume is missing, empty or co
     for (const { args } of docker(calls)) {
       const line = args.join(" ")
       assert.ok(!args.includes("-p") && !args.includes("-f") && !args.includes(PRODUCTION_PROJECT), line)
-      assert.doesNotMatch(line, /docker-compose\.yml|(^| )(down|rm|rmi|prune)( |$)/, line)
+      assert.doesNotMatch(line.replace(/ rm \/data\/v2\/\.lock$/, ""), /docker-compose\.yml|(^| )(down|rm|rmi|prune)( |$)/, line)
       for (const [index, arg] of args.entries()) {
         if (arg === "--volume" && (args[index + 1] ?? "").startsWith(`${PRODUCTION_DATA}:`)) assert.match(args[index + 1] ?? "", /:ro$/, line)
-        if (arg === "--volume" && args.includes("--network") && !args.includes("chown")) assert.match(args[index + 1] ?? "", /:ro$/, line)
+        if (arg === "--volume" && args.includes("--network") && !args.includes("chown") && !args.includes("rm")) assert.match(args[index + 1] ?? "", /:ro$/, line)
+        if (arg === "--volume" && (args.includes("chown") || args.includes("rm"))) assert.equal(args[index + 1], `${STAGING_DATA}:/data`, line)
       }
     }
     for (const { args } of docker(calls).filter(call => call.args.includes("run") && !call.args.includes("compose"))) {
@@ -353,10 +382,42 @@ test("run again, staging-data.sh copies nothing into a data root already there, 
 
 test("a pipeline that fails still gets its report, then fails staging-data.sh with its exit code", { timeout: 60_000 }, async () => {
   const { checkout } = await repository()
-  const { status, stdout, stderr } = await stagingData(checkout, ["--yes", "main"], { copied: "yes", pipeline: 3 })
+  const { status, stdout, stderr } = await stagingData(checkout, ["--yes", "main"], { copied: "yes", pipeline: [3] })
   assert.equal(status, 1)
   assert.match(stdout, new RegExp(`current version: ${VERSION}`))
   assert.match(stderr, /the pipeline exited with 3/)
+})
+
+const pipelineRuns = (calls: readonly Call[]) => docker(calls).filter(call => call.args.at(-1) === "lcdg-staging-pipeline" && call.args.includes("run"))
+
+test("a lock of the staging's data that no running staging pipeline holds, left by a run killed before it could release it, is shown, removed as the pipeline's user once confirmed, and the pipeline runs again", { timeout: 60_000 }, async () => {
+  const { checkout } = await repository()
+  const { status, stdout, stderr, calls } = await stagingData(checkout, ["--yes", "main"], { copied: "yes", pipeline: [4, 0] })
+  assert.equal(status, 0, stderr)
+  assert.equal(pipelineRuns(calls).length, 2)
+  assert.match(stdout, new RegExp(`yet ${STAGING_DATA}/v2/\\.lock is held by \\{"pid":1,"host":"4f2a9c1b7e30","since":"2026-12-04T03:00:00\\.000Z"\\}: a run killed`))
+  const ps = named(calls, "ps")[0]?.args ?? []
+  assert.deepEqual(ps.filter((_, index) => ps[index - 1] === "--filter"), [`label=com.docker.compose.project=${PROJECT}`, "label=com.docker.compose.service=lcdg-staging-pipeline"])
+  const removal = named(calls, "rm")[0]?.args ?? []
+  assert.deepEqual([valueAfter(removal, "--volume"), valueAfter(removal, "--user"), valueAfter(removal, "--network"), removal.slice(-2).join(" ")], [`${STAGING_DATA}:/data`, "10002:10002", "none", "rm /data/v2/.lock"])
+  assert.ok(writesOf(stderr).includes(`docker ${shown(removal)}`), stderr)
+  const sent = docker(calls).map(call => call.args)
+  const run = (args: readonly string[]) => args.at(-1) === "lcdg-staging-pipeline" && args.includes("run")
+  const at = [sent.findIndex(run), sent.indexOf(ps), sent.findIndex(args => args.join(" ").endsWith("cat /data/v2/.lock")), sent.indexOf(removal), sent.findLastIndex(run)]
+  assert.ok(at.every((index, i) => index >= 0 && (i === 0 || index > (at[i - 1] ?? 0))), JSON.stringify(at))
+})
+
+test("a lock held by a staging pipeline still running is left alone and stops staging-data.sh, naming its container; a pipeline that fails otherwise is not run again", { timeout: 60_000 }, async () => {
+  const { checkout } = await repository()
+  const running = await stagingData(checkout, ["--yes", "main"], { copied: "yes", pipeline: [4, 0], running: "9d3e1f2a4b5c\n" })
+  assert.equal(running.status, 1)
+  assert.match(running.stderr, new RegExp(`another run of the staging's pipeline holds ${STAGING_DATA}/v2/\\.lock, in the container 9d3e1f2a4b5c: run staging-data\\.sh again once it has ended`))
+  assert.equal(pipelineRuns(running.calls).length, 1)
+  assert.deepEqual(docker(running.calls).filter(call => call.args.includes("rm")), [])
+  const failed = await stagingData(checkout, ["--yes", "main"], { copied: "yes", pipeline: [3, 0] })
+  assert.equal(failed.status, 1)
+  assert.equal(pipelineRuns(failed.calls).length, 1)
+  assert.deepEqual(named(failed.calls, "ps"), [])
 })
 
 test("every docker command of staging-data.sh is shown with its values before it runs", { timeout: 60_000 }, async () => {

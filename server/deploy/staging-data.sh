@@ -12,9 +12,11 @@
 #    creates lcdg-staging-data if missing, owned by the pipeline's user, and copies lcdg-data into it, read-only, with its photos as the
 #    staging pipeline's cutouts (staging-data-copy.sh).
 # 6. Runs the pipeline once in a container of lcdg-staging removed once done: no scheduler, no ntfy token nor Anthropic key, no new
-#    cutout, its own downloads (lcdg-staging_pipeline-cache) and output (lcdg-staging_pipeline-output), at a low CPU weight.
+#    cutout, its own downloads (lcdg-staging_pipeline-cache) and output (lcdg-staging_pipeline-output), at a low CPU weight. When it
+#    finds the lock of lcdg-staging-data held while no staging pipeline runs, a run killed before it could release it left it: removes
+#    it and runs the pipeline again.
 # 7. Says where the data stands: the version published, constituencies/map.geojson and its count, the last run.
-# It never writes lcdg-data, never touches the project lcdg nor its volumes, and removes nothing: lcdg-staging-data, the pipeline's
+# It never writes lcdg-data, never touches the project lcdg nor its volumes, and removes no volume nor image: lcdg-staging-data, the pipeline's
 # volumes and images stay on the box.
 set -euo pipefail
 
@@ -38,6 +40,8 @@ readonly IMAGE=lcdg-staging-pipeline
 readonly PRODUCTION_DATA=lcdg-data
 readonly STAGING_DATA=lcdg-staging-data
 readonly PIPELINE_USER=10002:10002
+# pipeline/src/publication/runs.ts: another run holds the data root's v2/.lock.
+readonly EXIT_LOCKED=4
 readonly COMPOSE_FILE=server/deploy/docker-compose.staging.yml
 # The pipeline's downloads, some 3 GB in production, and a margin.
 readonly DOWNLOADS_KB=$((4 * 1024 * 1024))
@@ -131,9 +135,22 @@ else
 fi
 
 step "The pipeline"
-pipeline_status=0
-invoke write "Run the pipeline of $commit once on $STAGING_DATA: no ntfy, no Claude, no new cutout (creates ${PROJECT}_pipeline-cache and the network ${PROJECT}_pipeline)" \
-  "${compose[@]}" run --rm --no-TTY lcdg-staging-pipeline || pipeline_status=$?
+run_pipeline() {
+  pipeline_status=0
+  invoke write "Run the pipeline of $commit once on $STAGING_DATA: no ntfy, no Claude, no new cutout (creates ${PROJECT}_pipeline-cache and the network ${PROJECT}_pipeline)" \
+    "${compose[@]}" run --rm --no-TTY lcdg-staging-pipeline || pipeline_status=$?
+}
+run_pipeline
+if ((pipeline_status == EXIT_LOCKED)); then
+  capture read "List the staging pipeline's containers running on $CONTEXT" \
+    docker --context "$CONTEXT" ps --quiet --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=lcdg-staging-pipeline"
+  if [[ -n $captured ]]; then die "another run of the staging's pipeline holds $STAGING_DATA/v2/.lock, in the container $captured: run staging-data.sh again once it has ended"; fi
+  capture read "Read who holds the lock of $STAGING_DATA, read-only" "${reader[@]}" --volume "$STAGING_DATA:/data:ro" "$IMAGE:$tag" cat /data/v2/.lock || true
+  printf 'No staging pipeline runs, yet %s/v2/.lock is held by %s: a run killed before it could release it left it.\n' "$STAGING_DATA" "${captured:-nobody now}"
+  invoke write "Remove the lock that killed run left in $STAGING_DATA, then run the pipeline again" \
+    docker --context "$CONTEXT" run --rm --network none --read-only --cap-drop ALL --user "$PIPELINE_USER" --volume "$STAGING_DATA:/data" "$IMAGE:$tag" rm /data/v2/.lock
+  run_pipeline
+fi
 
 step "Summary"
 report="$(shell_words "${reader[@]}" --interactive --volume "$STAGING_DATA:/data:ro" "$IMAGE:$tag" node --input-type=module-typescript -) < $(shell_words "$here/stagingDataReport.ts")"
@@ -141,4 +158,4 @@ ask read "Read where the data of $STAGING_DATA stands, read-only" "$report"
 eval "$report" 3>&- || true
 printf '%s, %s_pipeline-cache, %s_pipeline-output and the images %s stay on %s; deploy-staging.sh serves %s.\n' \
   "$STAGING_DATA" "$PROJECT" "$PROJECT" "$IMAGE" "$CONTEXT" "$STAGING_DATA"
-if ((pipeline_status != 0)); then die "the pipeline exited with $pipeline_status: see its last run above"; fi
+if ((pipeline_status != 0)); then die "the pipeline exited with $pipeline_status: its own output above says why, the last run above is older if it was killed"; fi

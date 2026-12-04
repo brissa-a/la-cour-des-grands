@@ -15,7 +15,13 @@ if [ -e "$data/v2" ]; then
 fi
 rm -rf "$data/.partial"
 mkdir "$data/.partial"
-tar -C "$from" -cf - v2 | tar -C "$data/.partial" -xpf -
+# sh has no pipefail: a reading tar that fails, on a file it cannot open or one gone meanwhile, leaves this mark instead.
+{ tar -C "$from" -cf - v2 || : >"$data/.partial/unread"; } | tar -C "$data/.partial" -xpf -
+if [ -e "$data/.partial/unread" ]; then
+  rm -rf "$data/.partial"
+  echo "could not read the whole of $from/v2: nothing copied, run staging-data.sh again once it can be read" >&2
+  exit 1
+fi
 # Production's pipeline holds it from start to end of a run, whose files are half written meanwhile.
 if [ -e "$data/.partial/v2/.lock" ]; then
   rm -rf "$data/.partial"
