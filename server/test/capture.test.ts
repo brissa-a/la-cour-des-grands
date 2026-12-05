@@ -124,7 +124,7 @@ const OUTCOMES = [
   ["vote=VTANR5L17V8427&color=vote", "Adopté"],
   ["vote=VTANR5L17V8427&color=vote&chart=vote&layout=halfRings", "Adopté"],
   ["vote=VTANR5L17V7979&color=vote&chart=vote&layout=halfRings", "Rejeté"],
-  ["vote=VTANR5L17V7979&color=deputies%2Finit.csv%3Agroup&deputy=PA720892", "Rejeté"],
+  ["vote=VTANR5L17V7979&color=vote&deputy=PA720892", "Rejeté"],
   ["vote=VTANR5L17V8427&chart=vote", null],
   ["", null],
 ] as const
