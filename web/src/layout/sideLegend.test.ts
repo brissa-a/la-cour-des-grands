@@ -294,3 +294,15 @@ test("the scale marks the deputy previewed, else the deputy chosen, by their val
   assert.equal(rampMark(legend, unknown, chosen), null)
   assert.equal(rampMark({ ...AGE, valueOf: () => 50 }, null, null), null)
 })
+
+test("each value has a brief name for where room is short: a group its short name, the non-voting without why, a vote's other counts their words", () => {
+  const groups = valuesOf(sideLegendOf({ legend: swatches(part("soc", FOR, "SOC", "Socialistes et apparentés"), part("m", AGAINST, "M.")), vote: null, hollow: NONE, vacancies: { count: 0, of: "seats" } }))
+  assert.deepEqual(groups.values.map(v => v.brief), ["SOC", "M."])
+  const briefs = (tally: Tally, kind: VoteKind = "ordinary") => {
+    const legend = voteOf(sideLegendOf({ legend: swatches(), vote: { kind, tally }, hollow: NONE, vacancies: { count: 0, of: "seats" } }))
+    return [...legend.cast, ...(legend.unvoiced?.parts ?? [])].map(v => `${v.count} ${v.brief}`)
+  }
+  assert.deepEqual(briefs({ for: 2, against: 1, abstain: 3, not_voting: 2, absent: 5 }), ["2 pour", "1 contre", "3 abstentions", "2 non-votants", "5 absents"])
+  assert.deepEqual(briefs({ for: 1, against: 0, abstain: 1, not_voting: 1, absent: 1 }), ["1 pour", "0 contre", "1 abstention", "1 non-votant", "1 absent"])
+  assert.deepEqual(briefs({ for: 120, against: 3, abstain: 0, not_voting: 1, absent: 2 }, "censure_motion"), ["120 pour", "1 non-votant", "5 absents ou contre"])
+})

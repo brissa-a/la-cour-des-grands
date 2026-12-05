@@ -3,7 +3,7 @@ import type { FeatureKey } from "../data/features.ts"
 import { numberFormat } from "../profile/format.ts"
 import type { ReadVote } from "../votes/sources.ts"
 import { binnedParts, categoryParts, voteParts, voteTurnout } from "./parts.ts"
-import { MISSING, NOT_GIVEN, PLACE, SEAT, type Line, type Numbers, type Parts, type Places, type Reading, type Seats, type Source } from "./shapes.ts"
+import { MISSING, NOT_GIVEN, PLACE, SEAT, type Line, type Numbers, type Parts, type Places, type Positional, type Reading, type Seats, type Source } from "./shapes.ts"
 import type { FeatureValues, NumberValues } from "./values.ts"
 import { numberView } from "./views.ts"
 
@@ -15,7 +15,22 @@ export type ReadInputs = {
   readonly places: Places | null
 }
 
-export function readingOf(source: Source, { drawn, values: loaded, vote, seats, places }: ReadInputs): Reading | null {
+export type ValueInputs = Pick<ReadInputs, "drawn" | "values" | "vote">
+
+export function readingOf(source: Source, inputs: ReadInputs): Reading | null {
+  switch (source.kind) {
+    case "category":
+    case "number":
+    case "vote":
+      return valueReadingOf(source, inputs)
+    case "seat":
+      return readSeats(inputs.seats)
+    case "place":
+      return inputs.places && { source: PLACE, data: { places: inputs.places }, lineOf: () => null }
+  }
+}
+
+export function valueReadingOf(source: Exclude<Source, Positional>, { drawn, values: loaded, vote }: ValueInputs): Reading | null {
   switch (source.kind) {
     case "category": {
       const values = loaded.get(source.key)
@@ -34,10 +49,6 @@ export function readingOf(source: Source, { drawn, values: loaded, vote, seats, 
       const nominal = voteParts(vote, drawn)
       return { source, data: { nominal, turnout: voteTurnout(nominal) }, lineOf: partLine(nominal) }
     }
-    case "seat":
-      return readSeats(seats)
-    case "place":
-      return places && { source: PLACE, data: { places }, lineOf: () => null }
   }
 }
 

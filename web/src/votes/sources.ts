@@ -1,4 +1,4 @@
-import { memoize } from "../address/memoize.ts"
+import { memoize, type Memoize } from "../address/memoize.ts"
 import { columnsValuesTablePath, valuesTablePath, type Catalog } from "../data/catalog.ts"
 import { loadCsv } from "../data/csv.ts"
 import type { DeputyId } from "../data/deputyId.ts"
@@ -27,9 +27,9 @@ export async function loadVoteIndex(read: ReadText, catalog: Catalog): Promise<V
   return voteIndex(parseVotes(rows), parseVoteLabels(kinds, kindTable, results, resultTable))
 }
 
-export function createVoteSource(catalog: Catalog, people: ReadonlyMap<DeputyId, HolderRow>, read: ReadText): VoteSource {
+export function createVoteSource(catalog: Catalog, people: ReadonlyMap<DeputyId, HolderRow>, read: ReadText, keepFiles: Memoize = memoize): VoteSource {
   const index = memoize(() => loadVoteIndex(read, catalog))
-  const positionRows = memoize((file: string): Promise<readonly PositionRow[]> => loadCsv(read, file, ["deputy_id"]))
+  const positionRows = keepFiles((file: string): Promise<readonly PositionRow[]> => loadCsv(read, file, ["deputy_id"]))
   const positionLabels = memoize((table: string) => loadCsv(read, table, LABEL_COLUMNS))
   let holders: readonly Holder[] | null = null
 

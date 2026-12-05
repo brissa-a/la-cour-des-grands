@@ -126,7 +126,7 @@ async function startService({ behaviour = "draw", limits = LIMITS, waitMs = 8_00
   const gate = perClientDownloads(downloads)
   const server = createService({
     site: SITE,
-    page: { template: parseTemplate(SITE.index), origin: ORIGIN, render: RENDER },
+    page: { template: parseTemplate(SITE.index), origin: ORIGIN, render: RENDER, logLegendFailed: () => undefined },
     releases,
     pointer: () => pointer,
     data: createDataFiles(DATA_ROOT, { keptBytes: 1_000_000, compressions: 2 }),

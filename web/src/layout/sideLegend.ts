@@ -1,10 +1,13 @@
 import type { DeputyId } from "../data/deputyId.ts"
 import type { Mark } from "../forms/form.ts"
+import { vacantPoints } from "../forms/map.ts"
+import type { FormName } from "../forms/registry.ts"
 import type { Legend } from "../paint/paint.ts"
-import type { ColoredPart } from "../sources/shapes.ts"
+import type { ColoredPart, Places, Source } from "../sources/shapes.ts"
 import { POSITION_COLORS } from "../sources/views.ts"
 import { POSITIONS, type VotePosition } from "../votes/positions.ts"
 import type { Tally } from "../votes/reading.ts"
+import type { ReadVote } from "../votes/sources.ts"
 import type { VoteKind } from "../votes/votes.ts"
 
 export const ASSEMBLY_SEATS = 577
@@ -13,11 +16,13 @@ export const ASSEMBLY_SEATS = 577
 export const CENSURE_THRESHOLD = Math.floor(ASSEMBLY_SEATS / 2) + 1
 
 // `count` is the official count, `members` the deputies drawn: a deputy whose seat is unknown is counted but not drawn.
+// `brief` names the value where room is short, as the figure's own labels do.
 export type LegendValue = {
   readonly key: string
   readonly color: string
   readonly hollow: boolean
   readonly label: string
+  readonly brief: string
   readonly count: number
   readonly members: readonly DeputyId[]
 }
@@ -44,6 +49,8 @@ export type Vacancies = { readonly count: number; readonly of: "seats" | "consti
 
 export const UNVOICED = "unvoiced"
 
+const NO_VACANCIES: Vacancies = { count: 0, of: "seats" }
+
 type Words = readonly [one: string, many: string]
 
 type Ballot = "open" | "censure"
@@ -55,6 +62,8 @@ const CAST_WORDS: Readonly<Record<Cast, Words>> = { for: ["pour", "pour"], again
 const CAST: Readonly<Record<Ballot, readonly Cast[]>> = { open: ["for", "against", "abstain"], censure: ["for"] }
 
 const NOT_VOTING_WORDS: Words = ["non-votant (présidence ou ministre)", "non-votants (présidence ou ministres)"]
+
+const NOT_VOTING_BRIEF: Words = ["non-votant", "non-votants"]
 
 const ABSENT_WORDS: Readonly<Record<Ballot, Words>> = { open: ["absent", "absents"], censure: ["absent ou contre", "absents ou contre"] }
 
@@ -101,14 +110,14 @@ function niceStep(raw: number): number {
 
 function voteLegend(swatches: readonly ColoredPart[], { kind, tally }: { readonly kind: VoteKind; readonly tally: Tally }, hollow: ReadonlySet<DeputyId>): SideLegend {
   const ballot: Ballot = kind === "censure_motion" ? "censure" : "open"
-  const value = (key: VotePosition, positions: readonly VotePosition[], words: Words): LegendValue => {
+  const value = (key: VotePosition, positions: readonly VotePosition[], words: Words, brief = words): LegendValue => {
     const members = swatches.filter(part => positions.some(p => p === part.key)).flatMap(part => part.members)
     const count = positions.reduce((sum, p) => sum + tally[p], 0)
-    return { key, color: POSITION_COLORS[key], hollow: drawnHollow(members, hollow), label: wordFor(count, words), count, members }
+    return { key, color: POSITION_COLORS[key], hollow: drawnHollow(members, hollow), label: wordFor(count, words), brief: wordFor(count, brief), count, members }
   }
   const unknown = swatches.filter(part => !POSITIONS.some(p => p === part.key)).map(part => partValue(part, hollow))
   const cast = [...CAST[ballot].map(position => value(position, [position], CAST_WORDS[position])), ...unknown]
-  const [first, ...rest] = [value("not_voting", ["not_voting"], NOT_VOTING_WORDS), value("absent", ABSENT_POSITIONS[ballot], ABSENT_WORDS[ballot])].filter(part => part.count > 0)
+  const [first, ...rest] = [value("not_voting", ["not_voting"], NOT_VOTING_WORDS, NOT_VOTING_BRIEF), value("absent", ABSENT_POSITIONS[ballot], ABSENT_WORDS[ballot])].filter(part => part.count > 0)
   if (first === undefined) return { kind: "vote", cast, unvoiced: null, caution: CAUTION[ballot] }
   const parts: Unvoiced["parts"] = [first, ...rest]
   const count = parts.reduce((sum, part) => sum + part.count, 0)
@@ -121,6 +130,7 @@ function partValue(part: ColoredPart, hollow: ReadonlySet<DeputyId>): LegendValu
     color: part.color,
     hollow: drawnHollow(part.members, hollow),
     label: part.title === part.label ? part.label : `${part.title} (${part.label})`,
+    brief: part.label,
     count: part.members.length,
     members: part.members,
   }
@@ -166,12 +176,28 @@ function valuesOf(legend: SideLegend): readonly LegendValue[] {
   }
 }
 
+export function vacanciesOf(form: FormName, { emptySeats, places }: { readonly emptySeats: readonly unknown[]; readonly places: Places | null }): Vacancies {
+  switch (form) {
+    case "hemicycle":
+      return { count: emptySeats.length, of: "seats" }
+    case "map":
+      return { count: places === null ? 0 : vacantPoints(places).length, of: "constituencies" }
+    case "columns":
+    case "halfRings":
+      return NO_VACANCIES
+  }
+}
+
+export function legendVoteOf(source: Source, vote: ReadVote | null): SideLegendInputs["vote"] {
+  return source.kind === "vote" && vote ? { kind: vote.vote.kind, tally: vote.reading.tally } : null
+}
+
 export function drawnVacancies(marks: readonly Mark[]): Vacancies {
   for (const mark of marks) {
     if (mark.kind === "room") return { count: mark.empty.length, of: "seats" }
     if (mark.kind === "map") return { count: mark.empty.length, of: "constituencies" }
   }
-  return { count: 0, of: "seats" }
+  return NO_VACANCIES
 }
 
 // The figure lights what is pointed at in the vote's counts while the pointer is there, the legend's lit value otherwise.

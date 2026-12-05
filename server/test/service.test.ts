@@ -46,7 +46,7 @@ async function startService(captured: ReadDataFile = FILES.read, served: DataFil
   })
   const server = createService({
     site,
-    page: { template: parseTemplate(site.index), origin: ORIGIN, render },
+    page: { template: parseTemplate(site.index), origin: ORIGIN, render, logLegendFailed: () => undefined },
     releases: () => releases,
     pointer: () => POINTER,
     data: served,

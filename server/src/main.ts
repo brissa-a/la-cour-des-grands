@@ -80,7 +80,7 @@ state = watch.state
 
 const server = createService({
   site,
-  page: { template: parseTemplate(site.index), origin: config.origin, render },
+  page: { template: parseTemplate(site.index), origin: config.origin, render, logLegendFailed: (version, reason) => log("legend-failed", { version, reason }) },
   releases: watch.state,
   pointer: watch.pointer,
   data,

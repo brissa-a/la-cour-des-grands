@@ -21,6 +21,7 @@ test("the link service's data loads under plain Node from the reader it is given
     [deputyId("PA796046"), { first_name: "Isabelle", last_name: "Delyon" }],
     [deputyId("PA1327"), { first_name: "Nicolas", last_name: "Forissier" }],
     [deputyId("PA841151"), { first_name: "Alix", last_name: "Fruchon" }],
+    [deputyId("PA795000"), { first_name: "Paul", last_name: "Durand" }],
   ])
   const censure = voteId("VTANR5L17V1")
   assert.ok(censure)
@@ -53,6 +54,6 @@ test("a version whose seats or mandates do not read still loads, every deputy na
   ]
   for (const [files, reason] of versions) {
     const data = await loadShareData(readerOf(files))
-    assert.deepEqual([data.people.size, data.drawing], [6, { kind: "unknown", reason }], reason)
+    assert.deepEqual([data.people.size, data.drawing], [7, { kind: "unknown", reason }], reason)
   }
 })

@@ -27,6 +27,10 @@ export function mapRatio(atlas: Atlas): number {
   return width / height
 }
 
+export function vacantPoints({ held, atlas }: Pick<Places, "held" | "atlas">): Point[] {
+  return [...layoutOf(atlas).pointOf].flatMap(([code, point]) => (held.has(code) ? [] : [point]))
+}
+
 export function placeMap({ main: { codeOf, held, atlas } }: { readonly main: Places }, { frame }: Framed): Scene {
   const layout = layoutOf(atlas)
   const fit = fitted(layout, frame.area)
@@ -46,7 +50,7 @@ export function placeMap({ main: { codeOf, held, atlas } }: { readonly main: Pla
       {
         kind: "map",
         layout,
-        empty: [...layout.pointOf].flatMap(([code, point]) => (held.has(code) ? [] : [point])),
+        empty: vacantPoints({ held, atlas }),
         textSize: Math.min((TEXT_PX[frame.screen] * frame.px) / fit.scale, layout.rowGap / ROW_EM),
         fit,
       },

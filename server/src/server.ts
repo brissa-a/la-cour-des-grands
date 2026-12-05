@@ -91,7 +91,7 @@ async function handle(request: IncomingMessage, answered: AbortSignal, deps: Ser
   switch (url.pathname) {
     case "/": {
       const question = target.indexOf("?")
-      const answer = answerPage(question === -1 ? null : target.slice(question + 1), deps.releases(), deps.page)
+      const answer = await answerPage(question === -1 ? null : target.slice(question + 1), deps.releases(), deps.page)
       if (answer.kind === "redirect") return redirect(301, answer.location, PAGE_CACHE)
       if (answer.prerender !== null && isLinkPreviewCrawler(request.headers["user-agent"])) deps.images.prerender(answer.prerender.release, answer.prerender.view, client)
       return { status: 200, headers: { "content-type": PAGE_TYPE, "cache-control": PAGE_CACHE }, body: encoded(Buffer.from(answer.html), encoding), encoding, varies: true }

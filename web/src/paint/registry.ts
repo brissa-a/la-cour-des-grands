@@ -45,7 +45,7 @@ export function isDefaultColoring(choice: ColorChoice): boolean {
   return DEFAULT_PAINT[choice.of.kind] === choice.paint
 }
 
-export function colorWith(choice: ColorChoice, read: (source: Source) => Reading | null): Colored | null {
+export function colorWith(choice: ColorChoice, read: (source: ColorChoice["of"]) => Reading | null): Colored | null {
   const reading = read(choice.of)
   if (!reading) return null
   const data: Partial<Data> = reading.data

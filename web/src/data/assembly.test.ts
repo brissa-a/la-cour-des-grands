@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { constituencyCode } from "../address/codes.ts"
-import { deputiesOf, type AssemblyTables } from "./assembly.ts"
+import { deputiesOf, type AssemblyTables } from "./deputies.ts"
 import { deputyId } from "./deputyId.ts"
 import type { InitRow } from "./person.ts"
 

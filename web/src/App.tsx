@@ -22,7 +22,7 @@ import type { ZoomControl, ZoomInput } from "./layout/PanZoomSvg.tsx"
 import { Stage, type Locate } from "./layout/Stage.tsx"
 import { Legend } from "./layout/Legend.tsx"
 import { SideLegend } from "./layout/SideLegend.tsx"
-import { drawnVacancies, highlightOf, sideLegendOf } from "./layout/sideLegend.ts"
+import { drawnVacancies, highlightOf, legendVoteOf, sideLegendOf } from "./layout/sideLegend.ts"
 import { focusReveal, stepReveal } from "./layout/reveal.ts"
 import { useBlockFit } from "./layout/useBlockFit.ts"
 import { VoteHeader } from "./layout/VoteHeader.tsx"
@@ -484,10 +484,7 @@ export function App({ assembly, features, positions, cache, initial, chrome, rea
   const rows = useMemo(() => offerRows({ features, order: PANEL_ORDER, positions }), [features, positions])
   const voteDate = keptVote !== null && keptVote.vote.id === remembered ? keptVote.vote.date : null
   const phrase = useMemo(() => phraseOf({ view, rows, pending, vote: remembered === null ? null : { date: voteDate } }), [view, rows, pending, remembered, voteDate])
-  const legendVote = useMemo(
-    () => (colored?.reading.source.kind === "vote" && vote ? { kind: vote.vote.kind, tally: vote.reading.tally } : null),
-    [colored?.reading.source.kind, vote],
-  )
+  const legendVote = useMemo(() => colored && legendVoteOf(colored.reading.source, vote), [colored, vote])
   const sideLegend = useMemo(
     () =>
       colored && sideLegendOf({ legend: colored.paint.legend, vote: legendVote, hollow: staged.scene.hollow, vacancies: drawnVacancies(staged.scene.marks) }),
