@@ -74,7 +74,7 @@ Before `current.json` moves, the candidate is checked, against the current versi
 - at least 550 deputies, and no more than 2 % fewer than in the current version;
 - no fewer votes than in the current version;
 - at least 550 constituencies on the map (`constituencies/map.geojson`), and no fewer than in the current version;
-- every entry and every column of the current catalog still there;
+- every entry and every column of the current catalog still there; for a generated-columns file (a bill's votes in `deputies/votes/`, named after the bill's title) each of its columns must be in a generated-columns file of the same folder, itself or another: a renamed bill moves its votes to a new file and the run logs the move, a file may lose votes to another file whose name it takes over, and a vote found in no such file is refused, whether or not its file kept its name;
 - no empty file;
 - each catalog entry matches its file: size, row count, header; in a GeoJSON file, each feature's properties are the key then the catalog's columns, in that order;
 - each GeoJSON feature is a MultiPolygon of closed rings, each of at least four [longitude, latitude] positions within ±180 and ±90;

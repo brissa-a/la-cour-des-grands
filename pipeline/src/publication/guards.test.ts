@@ -2,17 +2,20 @@ import assert from "node:assert/strict";
 import { mkdir, stat, unlink } from "node:fs/promises";
 import { test } from "node:test";
 import { filesUnder } from "./files.ts";
-import { type Candidate, type Refusal, type Snapshot, countsOf, describeRefusal, readSnapshotCatalog, refusalsOf } from "./guards.ts";
+import { type Candidate, type CountedFiles, type Refusal, type Snapshot, countsOf, describeMoved, describeRefusal, readSnapshotCatalog, reviewOf } from "./guards.ts";
 import { snapshotPath } from "./paths.ts";
 import {
   COUNTED,
   type CatalogJson,
   type Contents,
+  type Edited,
+  type Positions,
   constituencyFeature,
   constituencyMap,
   square,
   standard,
   temporaryDir,
+  withPositions,
   writeSnapshot,
 } from "./snapshots.fixture.ts";
 
@@ -24,6 +27,9 @@ async function candidate(contents: Contents, edit?: (catalog: CatalogJson) => vo
 }
 
 const current = async (contents: Contents, edit?: (catalog: CatalogJson) => void): Promise<Snapshot> => candidate(contents, edit);
+
+const refusalsOf = async (next: Candidate, published: Snapshot | null, counted: CountedFiles): Promise<readonly Refusal[]> =>
+  (await reviewOf(next, published, counted)).refusals;
 
 const guards = (refusals: readonly Refusal[]) => refusals.map((r) => r.guard);
 
@@ -329,7 +335,14 @@ test("every vote is new when the current version has no votes file", async () =>
   assert.deepEqual(await countsOf(await candidate(standard()), published, COUNTED), { deputies: 600, votes: 3, newVotes: 3 });
 });
 
-test("a generated-columns entry is kept by any generated-columns entry, a table loses its columns to one", async () => {
+test("a current file that exists but cannot be read stops the guards instead of counting as empty", async () => {
+  const published = await current(standard());
+  await unlink(`${published.dir}/votes/votes.csv`);
+  await mkdir(`${published.dir}/votes/votes.csv`);
+  await assert.rejects(countsOf(await candidate(standard()), published, COUNTED), { code: "EISDIR" });
+});
+
+test("a generated-columns entry that keeps its columns is accepted, a table that becomes one loses its columns", async () => {
   const generated = (file: string) => (c: CatalogJson) => {
     const votes = entry(c, file);
     delete votes.features;
@@ -351,4 +364,74 @@ test("a catalog entry whose file is not in the snapshot is refused", async () =>
     COUNTED,
   );
   assert.deepEqual(refusals, [{ guard: "file-missing", file: "votes/lost.csv" }]);
+});
+
+const positions = (files: Positions, contents: Contents = standard()): Edited => withPositions(contents, files);
+
+async function reviewOfPositions(published: Edited, next: Edited) {
+  return reviewOf(await candidate(next.contents, next.edit), await current(published.contents, published.edit), COUNTED);
+}
+
+const OLD_TITLE = "deputies/votes/projet-de-loi-relatif-a-l-ancien-titre.csv";
+const NEW_TITLE = "deputies/votes/projet-de-loi-relatif-au-nouveau-titre.csv";
+const OTHER = "deputies/votes/other.csv";
+
+test("a positions file renamed with all its votes is accepted, and named with the file that now holds them", async () => {
+  const published = positions({ [OLD_TITLE]: ["V1", "V2"], [OTHER]: ["V3"] });
+  const review = await reviewOfPositions(published, positions({ [OTHER]: ["V3"], [NEW_TITLE]: ["V2", "V1"] }));
+  assert.deepEqual(review, { refusals: [], moved: [{ file: OLD_TITLE, into: [NEW_TITLE] }] });
+});
+
+test("a positions file whose votes went into other.csv is accepted", async () => {
+  const published = positions({ [OLD_TITLE]: ["V1", "V2"], [OTHER]: ["V3"] });
+  const review = await reviewOfPositions(published, positions({ [OTHER]: ["V3", "V1", "V2"] }));
+  assert.deepEqual(review, { refusals: [], moved: [{ file: OLD_TITLE, into: [OTHER] }] });
+  const split = await reviewOfPositions(published, positions({ [NEW_TITLE]: ["V1"], [OTHER]: ["V3", "V2"] }));
+  assert.deepEqual(split, { refusals: [], moved: [{ file: OLD_TITLE, into: [NEW_TITLE, OTHER] }] });
+});
+
+test("a renamed positions file that lost a single vote is refused", async () => {
+  const published = positions({ [OLD_TITLE]: ["V1", "V2"], [OTHER]: ["V3"] });
+  const review = await reviewOfPositions(published, positions({ [NEW_TITLE]: ["V1"], [OTHER]: ["V3"] }));
+  assert.deepEqual(review, { refusals: [{ guard: "entry-missing", file: OLD_TITLE }], moved: [] });
+});
+
+test("a positions file without any vote is refused when it leaves the catalog", async () => {
+  const review = await reviewOfPositions(positions({ [OLD_TITLE]: [], [OTHER]: ["V3"] }), positions({ [OTHER]: ["V3"] }));
+  assert.deepEqual(review, { refusals: [{ guard: "entry-missing", file: OLD_TITLE }], moved: [] });
+});
+
+test("only positions files of the same folder can take in a missing entry's columns", async () => {
+  const outside = await reviewOfPositions(positions({ "deputies/major-votes.csv": ["V1"], [OTHER]: ["V1"] }), positions({ [OTHER]: ["V1"] }));
+  assert.deepEqual(outside, { refusals: [{ guard: "entry-missing", file: "deputies/major-votes.csv" }], moved: [] });
+});
+
+const TITLES = { file: "deputies/votes/titles.csv", key: "deputy_id", columns: [{ name: "V1", type: "text" }], rows: [["PA1", "t"]] };
+const withTitles = (contents: Contents): Contents => ({ ...contents, tables: [...contents.tables, TITLES] });
+
+test("a missing table is refused even when a positions file of its folder holds all its columns", async () => {
+  const review = await reviewOfPositions(positions({ [OTHER]: ["V1"] }, withTitles(standard())), positions({ [OTHER]: ["V1"] }));
+  assert.deepEqual(review, { refusals: [{ guard: "entry-missing", file: TITLES.file }], moved: [] });
+});
+
+test("a table's columns do not take in a missing positions file's votes", async () => {
+  const review = await reviewOfPositions(positions({ [OLD_TITLE]: ["V1"] }, withTitles(standard())), positions({ [OTHER]: ["V3"] }, withTitles(standard())));
+  assert.deepEqual(review, { refusals: [{ guard: "entry-missing", file: OLD_TITLE }], moved: [] });
+});
+
+test("a positions file that keeps its name but loses a vote is refused for that vote", async () => {
+  const published = positions({ [OLD_TITLE]: ["V1", "V2", "V3"], [OTHER]: ["V4"] });
+  const review = await reviewOfPositions(published, positions({ [OLD_TITLE]: ["V1", "V2"], [OTHER]: ["V4"] }));
+  assert.deepEqual(review, { refusals: [{ guard: "column-missing", file: OLD_TITLE, column: "V3" }], moved: [] });
+});
+
+test("a positions file whose name another bill takes over is accepted when its votes are in another file of its folder", async () => {
+  const published = positions({ [OLD_TITLE]: ["V1", "V2"], [OTHER]: ["V3"] });
+  const review = await reviewOfPositions(published, positions({ [OLD_TITLE]: ["V4"], [NEW_TITLE]: ["V2", "V1"], [OTHER]: ["V3"] }));
+  assert.deepEqual(review, { refusals: [], moved: [] });
+});
+
+test("a moved entry is described with the file it left and the files that hold its columns", () => {
+  const described = describeMoved({ file: snapshotPath(OLD_TITLE), into: [snapshotPath(NEW_TITLE), snapshotPath(OTHER)] });
+  assert.equal(described, `${OLD_TITLE} left the catalog, all its columns are in ${NEW_TITLE}, ${OTHER}`);
 });

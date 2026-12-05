@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { exists } from "./files.ts";
 import { type Lock, acquireLock } from "./lock.ts";
-import { type DataRoot, dataRoot, layout } from "./paths.ts";
+import { type DataRoot, dataRoot, layout, snapshotPath } from "./paths.ts";
 import { type Outcome, publish } from "./publish.ts";
 import { type RunPlan, runOnce } from "./run.ts";
 import { COUNTED, clock, sources, standard, temporaryRoot } from "./snapshots.fixture.ts";
@@ -77,14 +77,14 @@ test("a refused candidate exits with 3, is recorded with each refusal and any wa
   const root = await temporaryRoot();
   const refusals = [{ guard: "votes-drop", current: 2, candidate: 1 }] as const;
   const warning = "Old versions could not be pruned: EACCES";
-  const { plan: run, recorded } = plan(root, () => Promise.resolve({ status: "rejected", version, previous: null, counts, refusals, warning }));
+  const { plan: run, recorded } = plan(root, () => Promise.resolve({ status: "rejected", version, previous: null, counts, refusals, moved: [], warning }));
   assert.equal(await runOnce(run), 3);
   assert.deepEqual(recorded.mirrored, []);
   assert.deepEqual(await fieldsOf(root, "status", "exitCode"), { status: "rejected", exitCode: 3 });
   assert.deepEqual(recorded.lines, [
     `Rejected ${version}, kept for inspection, current version untouched:\n  - 1 votes against 2 in the current version\nWarning: ${warning}`,
   ]);
-  const { plan: plain, recorded: plainRecorded } = plan(root, () => Promise.resolve({ status: "rejected", version, previous: null, counts, refusals, warning: null }));
+  const { plan: plain, recorded: plainRecorded } = plan(root, () => Promise.resolve({ status: "rejected", version, previous: null, counts, refusals, moved: [], warning: null }));
   assert.equal(await runOnce(plain), 3);
   assert.deepEqual(plainRecorded.lines, [`Rejected ${version}, kept for inspection, current version untouched:\n  - 1 votes against 2 in the current version`]);
 });
@@ -92,9 +92,22 @@ test("a refused candidate exits with 3, is recorded with each refusal and any wa
 test("a forced publication says so", async () => {
   const root = await temporaryRoot();
   const override = { refusals: [{ guard: "votes-drop", current: 2, candidate: 1 }] } as const;
-  const { plan: run, recorded } = plan(root, () => Promise.resolve({ status: "published", version, previous: null, counts, override, warning: null }));
+  const { plan: run, recorded } = plan(root, () => Promise.resolve({ status: "published", version, previous: null, counts, override, moved: [], warning: null }));
   assert.equal(await runOnce(run), 0);
   assert.deepEqual(recorded.lines, [`Published ${version}, forced over its refusals (654 deputies, 9697 votes, 3 new votes)`]);
+});
+
+test("a renamed positions file is logged as moved, whether the candidate is published or refused", async () => {
+  const root = await temporaryRoot();
+  const moved = [{ file: snapshotPath("deputies/votes/a.csv"), into: [snapshotPath("deputies/votes/b.csv")] }] as const;
+  const line = "Moved: deputies/votes/a.csv left the catalog, all its columns are in deputies/votes/b.csv";
+  const { plan: published, recorded } = plan(root, () => Promise.resolve({ status: "published", version, previous: null, counts, override: null, moved, warning: "EACCES" }));
+  await runOnce(published);
+  assert.deepEqual(recorded.lines, [`Published ${version} (654 deputies, 9697 votes, 3 new votes)\n${line}\nWarning: EACCES`]);
+  const refusals = [{ guard: "votes-drop", current: 2, candidate: 1 }] as const;
+  const { plan: rejected, recorded: rejectedRecorded } = plan(root, () => Promise.resolve({ status: "rejected", version, previous: null, counts, refusals, moved, warning: null }));
+  await runOnce(rejected);
+  assert.deepEqual(rejectedRecorded.lines, [`Rejected ${version}, kept for inspection, current version untouched:\n  - 1 votes against 2 in the current version\n${line}`]);
 });
 
 test("a build that throws is recorded as a failure in last.json, exits with 1 and is not mirrored", async () => {
@@ -111,7 +124,7 @@ test("a build that throws is recorded as a failure in last.json, exits with 1 an
 test("a publication whose retention failed exits with 5, and is still mirrored", async () => {
   const root = await temporaryRoot();
   const warning = "Old versions could not be pruned: EACCES";
-  const { plan: run, recorded } = plan(root, () => Promise.resolve({ status: "published", version, previous: null, counts, override: null, warning }));
+  const { plan: run, recorded } = plan(root, () => Promise.resolve({ status: "published", version, previous: null, counts, override: null, moved: [], warning }));
   assert.equal(await runOnce(run), 5);
   assert.deepEqual(recorded.mirrored, [version]);
   assert.deepEqual(await fieldsOf(root, "status", "warning"), { status: "published", warning });

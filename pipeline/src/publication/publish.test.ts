@@ -6,7 +6,7 @@ import { exists, filesUnder } from "./files.ts";
 import { type DataRoot, type SnapshotPath, layout, snapshotPath } from "./paths.ts";
 import { KEPT_REJECTED, KEPT_VERSIONS, type Outcome, publish, publishRejected, pruneVersions, readCurrent } from "./publish.ts";
 import { EXIT_REJECTED, exitCode } from "./runs.ts";
-import { COUNTED, type CatalogJson, type Contents, clock, sources, standard, temporaryRoot } from "./snapshots.fixture.ts";
+import { COUNTED, type CatalogJson, type Contents, clock, sources, standard, temporaryRoot, withPositions } from "./snapshots.fixture.ts";
 import { readSnapshot, stage } from "./store.ts";
 import { type DataVersion, dataVersion } from "./version.ts";
 
@@ -300,11 +300,28 @@ test("a refused candidate named by its version is published as is, with the refu
     previous,
     counts: { deputies: 600, votes: 1, newVotes: 0 },
     override: { refusals: [{ guard: "votes-drop", current: 2, candidate: 1 }] },
+    moved: [],
     warning: null,
   });
   assert.equal((await readCurrent(root))?.version, refused.version);
   assert.deepEqual(await visibleVersions(root), [previous, refused.version].sort());
   assert.deepEqual(await listed(layout(root).rejected), []);
+});
+
+test("a candidate whose positions file changed name without losing a vote is published, and names the move; forcing a refused one names it too", async () => {
+  const root = await temporaryRoot();
+  const now = clock();
+  const before = withPositions(standard(), { "deputies/votes/old.csv": ["V1"], "deputies/votes/other.csv": ["V2"] });
+  await publishContents(root, before.contents, now, before.edit);
+  const after = withPositions(standard(), { "deputies/votes/new.csv": ["V1"], "deputies/votes/other.csv": ["V2"] });
+  const outcome = await publishContents(root, after.contents, now, after.edit);
+  const moved = [{ file: "deputies/votes/old.csv", into: ["deputies/votes/new.csv"] }];
+  assert.deepEqual(outcome.status === "published" && outcome.moved, moved);
+  const refused = withPositions(standard({ deputies: 500 }), { "deputies/votes/old.csv": ["V1"], "deputies/votes/other.csv": ["V2"] });
+  const rejected = await publishContents(root, refused.contents, now, refused.edit);
+  assert.deepEqual(rejected.status === "rejected" && rejected.moved, [{ file: "deputies/votes/new.csv", into: ["deputies/votes/old.csv"] }]);
+  const forced = await publishRejected(root, rejected.version, COUNTED, now);
+  assert.deepEqual(forced.status === "published" && forced.moved, [{ file: "deputies/votes/new.csv", into: ["deputies/votes/old.csv"] }]);
 });
 
 test("a refused candidate whose files no longer match its version is not published", async () => {

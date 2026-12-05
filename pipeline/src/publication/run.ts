@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { describeRefusal } from "./guards.ts";
+import { describeMoved, describeRefusal } from "./guards.ts";
 import { type Lock, type LockOwner, acquireLock } from "./lock.ts";
 import type { DataRoot } from "./paths.ts";
 import { reasonOf } from "./publish.ts";
@@ -23,7 +23,11 @@ export function report(result: RunResult): string {
     case "published": {
       const forced = result.override === null ? "" : ", forced over its refusals";
       const counts = `${result.counts.deputies} deputies, ${result.counts.votes} votes, ${result.counts.newVotes ?? "no previous version, so no"} new votes`;
-      return `Published ${result.version}${forced} (${counts})${result.warning === null ? "" : `\nWarning: ${result.warning}`}`;
+      return [
+        `Published ${result.version}${forced} (${counts})`,
+        ...result.moved.map((m) => `Moved: ${describeMoved(m)}`),
+        ...(result.warning === null ? [] : [`Warning: ${result.warning}`]),
+      ].join("\n");
     }
     case "unchanged":
       return `Unchanged: ${result.version} is already the current version`;
@@ -31,6 +35,7 @@ export function report(result: RunResult): string {
       return [
         `Rejected ${result.version}, kept for inspection, current version untouched:`,
         ...result.refusals.map((r) => `  - ${describeRefusal(r)}`),
+        ...result.moved.map((m) => `Moved: ${describeMoved(m)}`),
         ...(result.warning === null ? [] : [`Warning: ${result.warning}`]),
       ].join("\n");
     case "failed":

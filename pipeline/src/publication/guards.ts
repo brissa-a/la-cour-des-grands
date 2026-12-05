@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { type Fields, parseDelimited } from "../core/delimited.ts";
 import { fieldOf, isList, isRecord, list, parseJson } from "../core/json.ts";
 import { isMissing, readText } from "./files.ts";
@@ -35,6 +36,12 @@ export type Refusal =
   | { readonly guard: "photos-missing"; readonly file: SnapshotPath; readonly column: string; readonly photos: readonly string[] }
   | { readonly guard: "photos-drop"; readonly file: SnapshotPath; readonly column: string; readonly current: number; readonly candidate: number };
 
+export type Moved = { readonly file: SnapshotPath; readonly into: readonly [SnapshotPath, ...SnapshotPath[]] };
+
+export type Review = { readonly refusals: readonly Refusal[]; readonly moved: readonly Moved[] };
+
+export const describeMoved = (moved: Moved): string => `${moved.file} left the catalog, all its columns are in ${moved.into.join(", ")}`;
+
 export function describeRefusal(refusal: Refusal): string {
   switch (refusal.guard) {
     case "deputies-below-floor":
@@ -71,16 +78,26 @@ export const readSnapshotCatalog = async (dir: string): Promise<SnapshotCatalog>
 
 const readRecords = async (dir: string, file: SnapshotPath): Promise<readonly Fields[]> => parseDelimited(await readText(`${dir}/${file}`), ",");
 
-const readRecordsIfPresent = (snapshot: Snapshot, file: SnapshotPath): Promise<readonly Fields[] | null> =>
-  readRecords(snapshot.dir, file).catch((error: unknown) => {
+const readTextIfPresent = (snapshot: Snapshot, file: SnapshotPath): Promise<string | null> =>
+  readText(`${snapshot.dir}/${file}`).catch((error: unknown) => {
     if (isMissing(error)) return null;
     throw error;
   });
+
+const readRecordsIfPresent = async (snapshot: Snapshot, file: SnapshotPath): Promise<readonly Fields[] | null> => {
+  const text = await readTextIfPresent(snapshot, file);
+  return text === null ? null : parseDelimited(text, ",");
+};
 
 async function readIds(snapshot: Snapshot, file: SnapshotPath): Promise<Set<string>> {
   const records = await readRecordsIfPresent(snapshot, file);
   if (records === null) return new Set();
   return new Set(records.slice(1).map(([id]) => id));
+}
+
+async function generatedColumns(snapshot: Snapshot, file: SnapshotPath): Promise<string[]> {
+  const [header = []] = parseDelimited(((await readTextIfPresent(snapshot, file)) ?? "").split("\n", 1)[0] ?? "", ",");
+  return header.slice(1);
 }
 
 const rowsOf = (catalog: SnapshotCatalog, file: SnapshotPath): number => catalog.get(file)?.rows ?? 0;
@@ -112,14 +129,46 @@ function countRefusals(candidate: Snapshot, current: Snapshot | null, counted: C
   return refusals;
 }
 
-function lostEntries(candidate: SnapshotCatalog, current: SnapshotCatalog): Refusal[] {
-  return [...current.values()].flatMap((entry): Refusal[] => {
-    const kept = candidate.get(entry.file);
-    if (kept === undefined) return [{ guard: "entry-missing", file: entry.file }];
-    if (entry.shape.kind === "generated-columns") return [];
-    const columns = kept.shape.kind === "generated-columns" ? new Set<string>() : new Set(kept.shape.columns.map((c) => c.name));
-    return entry.shape.columns.flatMap((c): Refusal[] => (columns.has(c.name) ? [] : [{ guard: "column-missing", file: entry.file, column: c.name }]));
-  });
+type Holder = { readonly file: SnapshotPath; readonly columns: ReadonlySet<string> };
+
+async function holdersOf(candidate: Snapshot, folder: string): Promise<Holder[]> {
+  const siblings = [...candidate.catalog.values()].filter((e) => e.shape.kind === "generated-columns" && dirname(e.file) === folder);
+  return Promise.all(siblings.map(async (e) => ({ file: e.file, columns: new Set(await generatedColumns(candidate, e.file)) })));
+}
+
+type Loss = { readonly kind: "checked"; readonly refusals: readonly Refusal[] } | { readonly kind: "moved"; readonly moved: Moved };
+
+const checked = (refusals: readonly Refusal[]): Loss => ({ kind: "checked", refusals });
+
+async function generatedLoss(candidate: Snapshot, current: Snapshot, file: SnapshotPath, kept: boolean): Promise<Loss> {
+  const columns = await generatedColumns(current, file);
+  const holders = await holdersOf(candidate, dirname(file));
+  const unheld = columns.filter((column) => !holders.some((h) => h.columns.has(column)));
+  if (kept) return checked(unheld.map((column): Refusal => ({ guard: "column-missing", file, column })));
+  const [first, ...others] = holders.filter((h) => columns.some((column) => h.columns.has(column))).map((h) => h.file);
+  return unheld.length > 0 || first === undefined ? checked([{ guard: "entry-missing", file }]) : { kind: "moved", moved: { file, into: [first, ...others] } };
+}
+
+async function lossOf(candidate: Snapshot, current: Snapshot, entry: CatalogEntry): Promise<Loss> {
+  const kept = candidate.catalog.get(entry.file);
+  switch (entry.shape.kind) {
+    case "generated-columns":
+      return generatedLoss(candidate, current, entry.file, kept !== undefined);
+    case "csv":
+    case "geojson": {
+      if (kept === undefined) return checked([{ guard: "entry-missing", file: entry.file }]);
+      const columns = kept.shape.kind === "generated-columns" ? new Set<string>() : new Set(kept.shape.columns.map((c) => c.name));
+      return checked(entry.shape.columns.filter((c) => !columns.has(c.name)).map((c): Refusal => ({ guard: "column-missing", file: entry.file, column: c.name })));
+    }
+  }
+}
+
+async function lostEntries(candidate: Snapshot, current: Snapshot): Promise<Review> {
+  const losses = await Promise.all([...current.catalog.values()].map((e) => lossOf(candidate, current, e)));
+  return {
+    refusals: losses.flatMap((l) => (l.kind === "checked" ? l.refusals : [])),
+    moved: losses.flatMap((l) => (l.kind === "moved" ? [l.moved] : [])),
+  };
 }
 
 const tableHeader = (key: string, columns: readonly Column[]): string => [key, ...columns.map((c) => c.name)].join(",");
@@ -225,9 +274,10 @@ async function photoDrops(candidate: Snapshot, current: Snapshot): Promise<Refus
   return refusals;
 }
 
-export async function refusalsOf(candidate: Candidate, current: Snapshot | null, counted: CountedFiles): Promise<Refusal[]> {
+export async function reviewOf(candidate: Candidate, current: Snapshot | null, counted: CountedFiles): Promise<Review> {
   const empty = [...candidate.sizes].flatMap(([file, size]): Refusal[] => (size === 0 ? [{ guard: "file-empty", file }] : []));
   const coherence = (await Promise.all([...candidate.catalog.values()].map((e) => entryRefusals(candidate, e)))).flat();
-  const losses = current === null ? [] : [...lostEntries(candidate.catalog, current.catalog), ...(await photoDrops(candidate, current))];
-  return [...countRefusals(candidate, current, counted), ...losses, ...empty, ...coherence];
+  const lost = current === null ? { refusals: [], moved: [] } : await lostEntries(candidate, current);
+  const drops = current === null ? [] : await photoDrops(candidate, current);
+  return { refusals: [...countRefusals(candidate, current, counted), ...lost.refusals, ...drops, ...empty, ...coherence], moved: lost.moved };
 }

@@ -17,7 +17,7 @@ const unseated = [deputyId("PA796046"), deputyId("PA1")];
 const readBack = (result: RunResult) => lastRun(JSON.stringify(summary(result, startedAt, finishedAt), null, 1) + "\n", startedAt);
 
 test("every run summary the pipeline writes reads back with its status, versions, counts, refusals, warning, cutouts, deputies without a seat and error", () => {
-  assert.deepEqual(readBack({ status: "published", version, previous, counts, override: null, warning: null, cutouts, unseated }), {
+  assert.deepEqual(readBack({ status: "published", version, previous, counts, override: null, moved: [], warning: null, cutouts, unseated }), {
     status: "published",
     startedAt,
     version,
@@ -30,7 +30,7 @@ test("every run summary the pipeline writes reads back with its status, versions
     unseated,
   });
   assert.deepEqual(
-    readBack({ status: "published", version, previous: null, counts: { ...counts, newVotes: null }, override: { refusals: [{ guard: "votes-drop", current: 2, candidate: 1 }] }, warning: "EACCES", cutouts: null, unseated: null }),
+    readBack({ status: "published", version, previous: null, counts: { ...counts, newVotes: null }, override: { refusals: [{ guard: "votes-drop", current: 2, candidate: 1 }] }, moved: [], warning: "EACCES", cutouts: null, unseated: null }),
     {
       status: "published",
       startedAt,
@@ -52,7 +52,7 @@ test("every run summary the pipeline writes reads back with its status, versions
     cutouts: { failed: [], waiting: 0 },
     unseated: [],
   });
-  assert.deepEqual(readBack({ status: "rejected", version, previous, counts, refusals: [{ guard: "file-empty", file: snapshotPath("deputies/init.csv") }], warning: null, cutouts, unseated }), {
+  assert.deepEqual(readBack({ status: "rejected", version, previous, counts, refusals: [{ guard: "file-empty", file: snapshotPath("deputies/init.csv") }], moved: [], warning: null, cutouts, unseated }), {
     status: "rejected",
     startedAt,
     version,
@@ -111,7 +111,7 @@ test("a run summary that is not one is refused with what is wrong, never read as
 });
 
 test("a published run counts as forced only when the summary says true", () => {
-  const written = summary({ status: "published", version, previous, counts, override: null, warning: null, cutouts: null, unseated: null }, startedAt, finishedAt);
+  const written = summary({ status: "published", version, previous, counts, override: null, moved: [], warning: null, cutouts: null, unseated: null }, startedAt, finishedAt);
   for (const forced of [false, "true", 1, null]) {
     const run = lastRun(JSON.stringify({ ...written, forced }), startedAt);
     assert.ok(run.status === "published" && !run.forced, String(forced));
