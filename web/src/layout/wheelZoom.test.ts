@@ -143,3 +143,20 @@ test("a notch the other way turns back, and no animation jumps to the target", (
   assert.equal(glideAt(instant, 0), 1)
   assert.equal(glideSpeed(instant, 0), 0)
 })
+
+test("a wheel event with no vertical delta zooms nothing, and one as much across as down still zooms", () => {
+  assert.equal(readWheel(pixels(0), null, OPTIONS), null)
+  assert.equal(readWheel({ deltaMode: PIXEL, deltaX: -6, deltaY: 6, ctrlKey: false }, "scroll", OPTIONS)?.kind, "scroll")
+})
+
+test("a delta off the macOS tick starts a burst as a notch from 50 px on", () => {
+  assert.equal(readWheel(pixels(50), null, OPTIONS)?.kind, "notch")
+  assert.equal(readWheel(pixels(49.9), null, OPTIONS)?.kind, "scroll")
+})
+
+test("a glide started at rest, or aimed at where the zoom already is, takes its configured time either way", () => {
+  assert.equal(glideEnds(retarget(null, 1, 0, 0, 200)), 200)
+  const moving = retarget(null, 0, 1, 0, 200)
+  const here = glideAt(moving, 50)
+  assert.equal(glideEnds(retarget(moving, here, here, 50, 200)), 250)
+})
