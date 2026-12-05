@@ -5,7 +5,7 @@ import type { Point } from "../preview/placement.ts"
 import { AT_REST, deadline, instant, pressing, readPointer, step, type GestureEffect, type GestureInput, type GestureSettings, type GestureState, type PointerKind } from "./gestures.ts"
 import { glideAt, glideEnds, readWheel, retarget, type Glide, type WheelKind } from "./wheelZoom.ts"
 import { placePopups } from "./placePopups.ts"
-import { carriedStyle, clamp, doubleClickZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
+import { carriedStyle, clamp, doubleTapZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
 
 const WHEEL_END_MS = 150
 // Until fingers wait, a finger taps at once like a mouse. 500 ms is the default double-click time of macOS and Windows.
@@ -15,7 +15,7 @@ const GESTURES: GestureSettings = {
   finger: { waits: false, waitMs: 300, nearPx: 40, pxPerDoubling: 128 },
 }
 
-// `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a double-click on it does not zoom.
+// `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a mouse double-click on it does not zoom.
 export type GestureHandlers<T> = {
   readonly onHover: (e: PointerEvent) => void
   readonly onLeave: () => void
@@ -242,7 +242,7 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
         latest.current.onTap(effect.target, effect.pointer)
         return
       case "doubleTap": {
-        const by = doubleClickZoom({ shiftKey: effect.shift }, latest.current.bounds.screen, effect.target !== null)
+        const by = doubleTapZoom(effect, latest.current.bounds.screen)
         if (by !== null) control.current?.by(by, effect.at)
         return
       }

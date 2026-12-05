@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { carriedStyle, doubleClickZoom, followingRoom, keyZoom, nudged, onStage, scaleRange, slid, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, zoomRoom, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
+import { carriedStyle, doubleTapZoom, followingRoom, keyZoom, nudged, onStage, scaleRange, slid, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, zoomRoom, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
+import type { DoubleTap, PointerKind } from "./gestures.ts"
 
 const CENTER = { x: 300, y: 200 }
 const DESKTOP: ZoomBounds = { screen: "desktop", room: null }
@@ -8,16 +9,27 @@ const PHONE: ZoomBounds = { screen: "phone", room: null }
 const ROOM = { left: 20, top: 10, right: 820, bottom: 530 }
 const ROOMED: ZoomBounds = { screen: "desktop", room: { all: ROOM, seen: ROOM, px: 1 } }
 
+const doubleTap = (pointer: PointerKind, target: string | null, shift = false): DoubleTap<string | null> => ({ kind: "doubleTap", at: CENTER, pointer, target, shift })
+
 test("a step doubles or halves the scale, and a double-click on a computer zooms in, out with Shift", () => {
   assert.equal(Math.exp(ZOOM_STEP), 2)
-  assert.equal(doubleClickZoom({ shiftKey: false }, "desktop", false), ZOOM_STEP)
-  assert.equal(doubleClickZoom({ shiftKey: true }, "desktop", false), -ZOOM_STEP)
+  assert.equal(doubleTapZoom(doubleTap("mouse", null), "desktop"), ZOOM_STEP)
+  assert.equal(doubleTapZoom(doubleTap("mouse", null, true), "desktop"), -ZOOM_STEP)
 })
 
 test("a double-click on a deputy, or on a phone, does not zoom", () => {
-  assert.equal(doubleClickZoom({ shiftKey: false }, "desktop", true), null)
-  assert.equal(doubleClickZoom({ shiftKey: true }, "desktop", true), null)
-  assert.equal(doubleClickZoom({ shiftKey: false }, "phone", false), null)
+  assert.equal(doubleTapZoom(doubleTap("mouse", "PA1"), "desktop"), null)
+  assert.equal(doubleTapZoom(doubleTap("mouse", "PA1", true), "desktop"), null)
+  assert.equal(doubleTapZoom(doubleTap("mouse", null), "phone"), null)
+})
+
+test("a finger's double tap zooms in anywhere, on a deputy and on a phone too, out with Shift", () => {
+  for (const pointer of ["touch", "pen"] as const)
+    for (const screen of ["desktop", "phone"] as const) {
+      assert.equal(doubleTapZoom(doubleTap(pointer, "PA1"), screen), ZOOM_STEP)
+      assert.equal(doubleTapZoom(doubleTap(pointer, null), screen), ZOOM_STEP)
+      assert.equal(doubleTapZoom(doubleTap(pointer, "PA1", true), screen), -ZOOM_STEP)
+    }
 })
 
 test("zooming keeps the point under the pointer in place", () => {

@@ -2,6 +2,7 @@ import type { Frame, Screen } from "../forms/form.ts"
 import type { Point, Rect } from "../preview/placement.ts"
 import type { Fit } from "./block.ts"
 import type { FigureArea } from "./freeArea.ts"
+import type { DoubleTap } from "./gestures.ts"
 
 export type ZoomView = { readonly x: number; readonly y: number; readonly scale: number }
 
@@ -124,9 +125,10 @@ export function keyZoom(press: KeyPress, target: KeyTarget | null, figure: Figur
   return step
 }
 
-export function doubleClickZoom({ shiftKey }: { readonly shiftKey: boolean }, screen: Screen, onDeputy: boolean): number | null {
-  if (screen !== "desktop" || onDeputy) return null
-  return shiftKey ? -ZOOM_STEP : ZOOM_STEP
+// A finger's double tap zooms anywhere, as on Google Maps; a mouse's double-click only on a computer and off the deputies, whose sheet it opens.
+export function doubleTapZoom({ pointer, target, shift }: DoubleTap<unknown>, screen: Screen): number | null {
+  if (pointer === "mouse" && (screen !== "desktop" || target !== null)) return null
+  return shift ? -ZOOM_STEP : ZOOM_STEP
 }
 
 export function clamp(value: number, least: number, most: number): number {
