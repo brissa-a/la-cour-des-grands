@@ -1,23 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from "react"
-import type { Config } from "../config/config.ts"
 import { useConfig } from "../config/useConfig.ts"
 import type { Screen } from "../forms/form.ts"
 import type { Point } from "../preview/placement.ts"
-import { AT_REST, deadline, instant, pressing, readPointer, step, waitingTap, type GestureEffect, type GestureInput, type GestureSettings, type GestureState, type PointerKind } from "./gestures.ts"
+import { AT_REST, deadline, gestureSettings, instant, pressing, readPointer, readPressAnywhere, step, type GestureEffect, type GestureInput, type GestureState, type PointerKind } from "./gestures.ts"
 import { glideAt, glideEnds, readWheel, retarget, type Glide, type WheelKind } from "./wheelZoom.ts"
 import { placePopups } from "./placePopups.ts"
 import { carriedStyle, clamp, doubleTapZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
 
 const WHEEL_END_MS = 150
-
-// As on Google Maps, a second finger tap counts 40 px away at most; the finger's slop is Android's. 500 ms is the default double-click time of macOS and Windows.
-function gestureSettings({ tapWaitMs, oneFingerPxPerDoubling }: Config["zoom"]): GestureSettings {
-  return {
-    slopPx: { mouse: 4, finger: 8 },
-    mouse: { doubleClickMs: 500, nearPx: 4 },
-    finger: { waits: true, waitMs: tapWaitMs, nearPx: 40, pxPerDoubling: oneFingerPxPerDoubling },
-  }
-}
 
 // `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a mouse double-click on it does not zoom.
 // `onWaiting` names what a finger tap waiting to go off was lifted on, null once it is gone.
@@ -225,7 +215,6 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
     return () => {
       control.current = null
       clearTimeout(ending)
-      clearTimeout(due.current)
       if (frame !== undefined) cancelAnimationFrame(frame)
       for (const target of targets) {
         target.removeEventListener("wheel", onWheel)
@@ -247,8 +236,11 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
       case "tap":
         latest.current.onTap(effect.target, effect.pointer)
         return
+      case "waiting":
+        latest.current.onWaiting(effect.tap === null ? null : effect.tap.target)
+        return
       case "doubleTap": {
-        const by = doubleTapZoom(effect, latest.current.bounds.screen)
+        const by = doubleTapZoom(effect)
         if (by !== null) control.current?.by(by, effect.at)
         return
       }
@@ -271,27 +263,27 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
   }
 
   const run = (input: GestureInput<T | null>, event: PointerEvent | null) => {
-    const waited = waitingTap(gesture.current)
     const { state, effects } = step(gesture.current, input, gestureSettings(latest.current.zoom))
     gesture.current = state
     svgRef.current?.classList.toggle("dragging", pressing(state))
     clearTimeout(due.current)
     const until = deadline(state)
-    if (until !== null) due.current = setTimeout(() => run({ kind: "tick", time: instant(performance.now()) }, null), until - performance.now())
+    if (until !== null) due.current = setTimeout(() => running.current({ kind: "tick", time: instant(performance.now()) }, null), until - performance.now())
     for (const effect of effects) perform(effect, event)
-    const waiting = waitingTap(state)
-    if (waiting !== waited) latest.current.onWaiting(waiting?.target ?? null)
   }
   const running = useRef(run)
   running.current = run
 
   useEffect(() => {
     const onDownAnywhere = (e: globalThis.PointerEvent) => {
-      if (e.target instanceof Node && svgRef.current?.contains(e.target)) return
-      running.current({ kind: "outside" }, null)
+      const input = readPressAnywhere(svgRef.current, e.target instanceof Node ? e.target : null)
+      if (input) running.current(input, null)
     }
     document.addEventListener("pointerdown", onDownAnywhere, { capture: true })
-    return () => document.removeEventListener("pointerdown", onDownAnywhere, { capture: true })
+    return () => {
+      document.removeEventListener("pointerdown", onDownAnywhere, { capture: true })
+      clearTimeout(due.current)
+    }
   }, [])
 
   const onPointer = (e: PointerEvent<SVGSVGElement>) => {

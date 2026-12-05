@@ -11,25 +11,23 @@ const ROOMED: ZoomBounds = { screen: "desktop", room: { all: ROOM, seen: ROOM, p
 
 const doubleTap = (pointer: PointerKind, target: string | null, shift = false): DoubleTap<string | null> => ({ kind: "doubleTap", at: CENTER, pointer, target, shift })
 
-test("a step doubles or halves the scale, and a double-click on a computer zooms in, out with Shift", () => {
+test("a step doubles or halves the scale, and a double-click off the deputies zooms in, out with Shift", () => {
   assert.equal(Math.exp(ZOOM_STEP), 2)
-  assert.equal(doubleTapZoom(doubleTap("mouse", null), "desktop"), ZOOM_STEP)
-  assert.equal(doubleTapZoom(doubleTap("mouse", null, true), "desktop"), -ZOOM_STEP)
+  assert.equal(doubleTapZoom(doubleTap("mouse", null)), ZOOM_STEP)
+  assert.equal(doubleTapZoom(doubleTap("mouse", null, true)), -ZOOM_STEP)
 })
 
-test("a double-click on a deputy, or on a phone, does not zoom", () => {
-  assert.equal(doubleTapZoom(doubleTap("mouse", "PA1"), "desktop"), null)
-  assert.equal(doubleTapZoom(doubleTap("mouse", "PA1", true), "desktop"), null)
-  assert.equal(doubleTapZoom(doubleTap("mouse", null), "phone"), null)
+test("a double-click on a deputy does not zoom", () => {
+  assert.equal(doubleTapZoom(doubleTap("mouse", "PA1")), null)
+  assert.equal(doubleTapZoom(doubleTap("mouse", "PA1", true)), null)
 })
 
-test("a finger's double tap zooms in anywhere, on a deputy and on a phone too, out with Shift", () => {
-  for (const pointer of ["touch", "pen"] as const)
-    for (const screen of ["desktop", "phone"] as const) {
-      assert.equal(doubleTapZoom(doubleTap(pointer, "PA1"), screen), ZOOM_STEP)
-      assert.equal(doubleTapZoom(doubleTap(pointer, null), screen), ZOOM_STEP)
-      assert.equal(doubleTapZoom(doubleTap(pointer, "PA1", true), screen), -ZOOM_STEP)
-    }
+test("a finger's double tap zooms in anywhere, on a deputy too, out with Shift", () => {
+  for (const pointer of ["touch", "pen"] as const) {
+    assert.equal(doubleTapZoom(doubleTap(pointer, "PA1")), ZOOM_STEP)
+    assert.equal(doubleTapZoom(doubleTap(pointer, null)), ZOOM_STEP)
+    assert.equal(doubleTapZoom(doubleTap(pointer, "PA1", true)), -ZOOM_STEP)
+  }
 })
 
 test("zooming keeps the point under the pointer in place", () => {

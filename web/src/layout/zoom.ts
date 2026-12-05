@@ -125,10 +125,10 @@ export function keyZoom(press: KeyPress, target: KeyTarget | null, figure: Figur
   return step
 }
 
-// A finger's double tap zooms anywhere, as on Google Maps; a mouse's double-click only on a computer and off the deputies, unlike Google Maps:
+// A finger's double tap zooms anywhere, as on Google Maps; a mouse's double-click only off the deputies, unlike Google Maps:
 // its first click opens the sheet, which moves the figure from under the pointer, so the second click lands on the sheet or the legend.
-export function doubleTapZoom({ pointer, target, shift }: DoubleTap<unknown>, screen: Screen): number | null {
-  if (pointer === "mouse" && (screen !== "desktop" || target !== null)) return null
+export function doubleTapZoom({ pointer, target, shift }: DoubleTap<unknown>): number | null {
+  if (pointer === "mouse" && target !== null) return null
   return shift ? -ZOOM_STEP : ZOOM_STEP
 }
 

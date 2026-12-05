@@ -1,3 +1,4 @@
+import type { Config } from "../config/config.ts"
 import type { Point } from "../preview/placement.ts"
 
 export type PointerKind = "mouse" | "touch" | "pen"
@@ -13,7 +14,7 @@ export function instant(ms: number): Instant {
 
 export type GestureInput<T> =
   | { readonly kind: "down"; readonly id: PointerId; readonly pointer: PointerKind; readonly at: Point; readonly time: Instant }
-  | { readonly kind: "move"; readonly id: PointerId; readonly at: Point }
+  | { readonly kind: "move"; readonly id: PointerId; readonly at: Point; readonly released: boolean }
   | { readonly kind: "up"; readonly id: PointerId; readonly at: Point; readonly time: Instant; readonly target: T; readonly shift: boolean }
   | { readonly kind: "cancel"; readonly id: PointerId }
   | { readonly kind: "tick"; readonly time: Instant }
@@ -24,6 +25,7 @@ export type PointerSample = {
   readonly pointerId: number
   readonly pointerType: string
   readonly button: number
+  readonly buttons: number
   readonly timeStamp: number
   readonly clientX: number
   readonly clientY: number
@@ -37,6 +39,7 @@ const FINGERS: ReadonlyMap<string, FingerKind> = new Map([
 ])
 
 // A pointer the browser cannot name acts as a mouse: its taps never wait.
+// A mouse move with the main button up is `released`: its pointerup was lost, as when Ctrl+click opens the context menu on macOS.
 export function readPointer<T>(event: PointerSample, targetAt: (client: Point) => T): GestureInput<T> | null {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the browser keeps a pointer's id for as long as it is down
   const id = event.pointerId as PointerId
@@ -46,7 +49,7 @@ export function readPointer<T>(event: PointerSample, targetAt: (client: Point) =
       if (event.button !== MAIN_BUTTON) return null
       return { kind: "down", id, pointer: FINGERS.get(event.pointerType) ?? "mouse", at, time: instant(event.timeStamp) }
     case "pointermove":
-      return { kind: "move", id, at }
+      return { kind: "move", id, at, released: !FINGERS.has(event.pointerType) && event.buttons % 2 === 0 }
     case "pointerup":
       return { kind: "up", id, at, time: instant(event.timeStamp), target: targetAt(at), shift: event.shiftKey }
     case "pointercancel":
@@ -56,11 +59,24 @@ export function readPointer<T>(event: PointerSample, targetAt: (client: Point) =
   }
 }
 
+export function readPressAnywhere<N>(figure: { readonly contains: (node: N) => boolean } | null, target: N | null): GestureInput<never> | null {
+  return target !== null && figure?.contains(target) === true ? null : { kind: "outside" }
+}
+
 // `finger.waits` off, a finger taps at once like a mouse and makes neither double taps nor two-finger taps.
 export type GestureSettings = {
   readonly slopPx: { readonly mouse: number; readonly finger: number }
   readonly mouse: { readonly doubleClickMs: number; readonly nearPx: number }
   readonly finger: { readonly waits: boolean; readonly waitMs: number; readonly nearPx: number; readonly pxPerDoubling: number }
+}
+
+// As on Google Maps, a second finger tap counts 40 px away at most; the finger's slop is Android's. 500 ms is the default double-click time of macOS and Windows.
+export function gestureSettings({ tapWaitMs, oneFingerPxPerDoubling }: Pick<Config["zoom"], "tapWaitMs" | "oneFingerPxPerDoubling">): GestureSettings {
+  return {
+    slopPx: { mouse: 4, finger: 8 },
+    mouse: { doubleClickMs: 500, nearPx: 4 },
+    finger: { waits: true, waitMs: tapWaitMs, nearPx: 40, pxPerDoubling: oneFingerPxPerDoubling },
+  }
 }
 
 export type Tap<T> = { readonly kind: "tap"; readonly at: Point; readonly pointer: PointerKind; readonly target: T }
@@ -74,6 +90,7 @@ export type GestureEffect<T> =
   | { readonly kind: "zoom"; readonly around: Point; readonly logFactor: number }
   | { readonly kind: "gesture"; readonly active: boolean }
   | { readonly kind: "hover" }
+  | { readonly kind: "waiting"; readonly tap: Tap<T> | null }
 
 type Tracked<K extends PointerKind = PointerKind> = { readonly id: PointerId; readonly pointer: K; readonly start: Point; readonly at: Point }
 type Pointers = readonly [Tracked, ...Tracked[]]
@@ -97,7 +114,15 @@ const START: GestureEffect<never> = { kind: "gesture", active: true }
 const END: GestureEffect<never> = { kind: "gesture", active: false }
 const HOVER: GestureEffect<never> = { kind: "hover" }
 
+// A `waiting` effect follows the others whenever the finger tap waiting to go off changes.
 export function step<T>(state: GestureState<T>, input: GestureInput<T>, settings: GestureSettings): Step<T> {
+  const next = stepped(state, input, settings)
+  const waiting = waitingTap(next.state)
+  if (waiting === waitingTap(state)) return next
+  return { state: next.state, effects: [...next.effects, { kind: "waiting", tap: waiting }] }
+}
+
+function stepped<T>(state: GestureState<T>, input: GestureInput<T>, settings: GestureSettings): Step<T> {
   switch (input.kind) {
     case "down":
       return pressed(state, input, settings)
@@ -106,8 +131,7 @@ export function step<T>(state: GestureState<T>, input: GestureInput<T>, settings
     case "up":
       return lifted(state, input, settings)
     case "cancel":
-      if (!tracked(state).some(p => p.id === input.id)) return still(state)
-      return { state: AT_REST, effects: active(state) ? [END] : [] }
+      return holds(state, input.id) ? abandoned(state, []) : still(state)
     case "tick":
       if (state.kind !== "waiting" || input.time < state.until) return still(state)
       return { state: AT_REST, effects: [state.tap] }
@@ -121,7 +145,7 @@ export function deadline<T>(state: GestureState<T>): Instant | null {
   return state.kind === "waiting" ? state.until : null
 }
 
-export function waitingTap<T>(state: GestureState<T>): Tap<T> | null {
+function waitingTap<T>(state: GestureState<T>): Tap<T> | null {
   return state.kind === "waiting" ? state.tap : null
 }
 
@@ -168,6 +192,7 @@ function firstPress<T>(down: Down, lastClick: Opening | null, settings: GestureS
 }
 
 function moved<T>(state: GestureState<T>, move: Move, settings: GestureSettings): Step<T> {
+  if (move.released && holds(state, move.id)) return abandoned(state, [HOVER])
   switch (state.kind) {
     case "idle":
     case "waiting":
@@ -261,6 +286,14 @@ function tracked<T>(state: GestureState<T>): readonly Tracked[] {
     case "moving":
       return state.pointers
   }
+}
+
+function holds<T>(state: GestureState<T>, id: PointerId): boolean {
+  return tracked(state).some(p => p.id === id)
+}
+
+function abandoned<T>(state: GestureState<T>, then: readonly GestureEffect<T>[]): Step<T> {
+  return { state: AT_REST, effects: active(state) ? [END, ...then] : then }
 }
 
 function active<T>(state: GestureState<T>): boolean {

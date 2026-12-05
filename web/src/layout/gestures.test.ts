@@ -4,9 +4,11 @@ import type { Point } from "../preview/placement.ts"
 import {
   AT_REST,
   deadline,
+  gestureSettings,
   instant,
   pressing,
   readPointer,
+  readPressAnywhere,
   step,
   type GestureEffect,
   type GestureInput,
@@ -16,20 +18,15 @@ import {
   type PointerId,
   type PointerSample,
   type Tap,
-  waitingTap,
 } from "./gestures.ts"
 
 type Target = string | null
 
-const WAITING: GestureSettings = {
-  slopPx: { mouse: 4, finger: 8 },
-  mouse: { doubleClickMs: 500, nearPx: 4 },
-  finger: { waits: true, waitMs: 300, nearPx: 40, pxPerDoubling: 128 },
-}
+const WAITING: GestureSettings = gestureSettings({ tapWaitMs: 300, oneFingerPxPerDoubling: 128 })
 const AT_ONCE: GestureSettings = { ...WAITING, finger: { ...WAITING.finger, waits: false } }
 
 function sample(type: string, pointerId: number, x: number, y: number, extra: Partial<PointerSample> = {}): PointerSample {
-  return { type, pointerId, pointerType: "touch", button: 0, timeStamp: 0, clientX: x, clientY: y, shiftKey: false, ...extra }
+  return { type, pointerId, pointerType: "touch", button: 0, buttons: 1, timeStamp: 0, clientX: x, clientY: y, shiftKey: false, ...extra }
 }
 
 function read(event: PointerSample, target: Target = null): GestureInput<Target> {
@@ -37,21 +34,23 @@ function read(event: PointerSample, target: Target = null): GestureInput<Target>
 }
 
 const down = (id: number, pointerType: string, x: number, y: number, time: number) => read(sample("pointerdown", id, x, y, { pointerType, timeStamp: time }))
-const move = (id: number, x: number, y: number) => read(sample("pointermove", id, x, y))
+const move = (id: number, x: number, y: number, extra: Partial<PointerSample> = {}) => read(sample("pointermove", id, x, y, extra))
 const up = (id: number, x: number, y: number, time: number, target: Target = null, shiftKey = false) => read(sample("pointerup", id, x, y, { timeStamp: time, shiftKey }), target)
 const cancel = (id: number) => read(sample("pointercancel", id, 0, 0))
 const tick = (time: number): GestureInput<Target> => ({ kind: "tick", time: instant(time) })
 const OUTSIDE: GestureInput<Target> = { kind: "outside" }
 
-type Run = { readonly state: GestureState<Target>; readonly effects: readonly GestureEffect<Target>[] }
+// `waits` lists what each `waiting` effect showed, kept apart from the other effects.
+type Run = { readonly state: GestureState<Target>; readonly effects: readonly GestureEffect<Target>[]; readonly waits: readonly (Tap<Target> | null)[] }
 
 function run(inputs: readonly GestureInput<Target>[], settings = WAITING, from: GestureState<Target> = AT_REST): Run {
   return inputs.reduce<Run>(
-    ({ state, effects }, input) => {
+    ({ state, effects, waits }, input) => {
       const next = step(state, input, settings)
-      return { state: next.state, effects: [...effects, ...next.effects] }
+      const shown = next.effects.flatMap(effect => (effect.kind === "waiting" ? [effect.tap] : []))
+      return { state: next.state, effects: [...effects, ...next.effects.filter(effect => effect.kind !== "waiting")], waits: [...waits, ...shown] }
     },
-    { state: from, effects: [] },
+    { state: from, effects: [], waits: [] },
   )
 }
 
@@ -67,9 +66,9 @@ test("a press, a move, a lift and a cancel are read with their pointer, place an
     looked.push(client)
     return "PA1"
   }
-  const event = { pointerId: 7, pointerType: "touch", button: 0, timeStamp: 120, clientX: 30, clientY: 40, shiftKey: true }
+  const event = { pointerId: 7, pointerType: "touch", button: 0, buttons: 1, timeStamp: 120, clientX: 30, clientY: 40, shiftKey: true }
   assert.deepEqual(readPointer({ ...event, type: "pointerdown" }, targetAt), { kind: "down", id: 7, pointer: "touch", at: { x: 30, y: 40 }, time: 120 })
-  assert.deepEqual(readPointer({ ...event, type: "pointermove", button: -1 }, targetAt), { kind: "move", id: 7, at: { x: 30, y: 40 } })
+  assert.deepEqual(readPointer({ ...event, type: "pointermove", button: -1 }, targetAt), { kind: "move", id: 7, at: { x: 30, y: 40 }, released: false })
   assert.deepEqual(readPointer({ ...event, type: "pointercancel" }, targetAt), { kind: "cancel", id: 7 })
   assert.deepEqual(looked, [])
   assert.deepEqual(readPointer({ ...event, type: "pointerup" }, targetAt), { kind: "up", id: 7, at: { x: 30, y: 40 }, time: 120, target: "PA1", shift: true })
@@ -124,14 +123,18 @@ test("a second press near the first tap and in time takes its place: lifted, it 
 })
 
 test("a finger tap shows as waiting, with the deputy under the finger at the lift, from the lift until it goes off or a second press takes its place", () => {
+  const waiting = tap({ x: 11, y: 12 }, "touch", "PA1")
   const pressed = run([down(1, "touch", 10, 10, 0)])
-  assert.equal(waitingTap(pressed.state), null)
+  assert.deepEqual(pressed.waits, [])
   const lifted = run([up(1, 11, 12, 100, "PA1")], WAITING, pressed.state)
-  assert.deepEqual(waitingTap(lifted.state), tap({ x: 11, y: 12 }, "touch", "PA1"))
-  assert.deepEqual(waitingTap(run([tick(399)], WAITING, lifted.state).state), tap({ x: 11, y: 12 }, "touch", "PA1"))
-  assert.equal(waitingTap(run([tick(400)], WAITING, lifted.state).state), null)
-  assert.equal(waitingTap(run([down(2, "touch", 10, 10, 200)], WAITING, lifted.state).state), null)
-  assert.equal(waitingTap(run([down(1, "mouse", 10, 10, 0), up(1, 10, 10, 50, "PA1")]).state), null)
+  assert.deepEqual(lifted.waits, [waiting])
+  assert.deepEqual(run([tick(399), move(2, 0, 0)], WAITING, lifted.state).waits, [])
+  const due = step(lifted.state, tick(400), WAITING)
+  assert.deepEqual(due.effects, [waiting, { kind: "waiting", tap: null }])
+  assert.deepEqual(run([down(2, "touch", 10, 10, 200)], WAITING, lifted.state).waits, [null])
+  assert.deepEqual(run([down(2, "touch", 200, 10, 200)], WAITING, lifted.state).waits, [null])
+  assert.deepEqual(run([OUTSIDE], WAITING, lifted.state).waits, [null])
+  assert.deepEqual(run([down(1, "mouse", 10, 10, 0), up(1, 10, 10, 50, "PA1")]).waits, [])
 })
 
 test("a second press too far from the first tap, too late or with a mouse sends the first tap at once, then counts on its own", () => {
@@ -255,6 +258,45 @@ test("a cancel drops every pointer and the second press of a double tap: nothing
   assert.deepEqual(run([move(2, 70, 0), up(2, 70, 0, 100)], WAITING, panning.state).effects, [{ kind: "hover" }])
   assert.deepEqual(effectsOf([down(1, "touch", 0, 0, 0), up(1, 0, 0, 50), down(2, "touch", 0, 0, 100), move(2, 0, 20), cancel(2)]).slice(-1), [END])
   assert.deepEqual(effectsOf([down(1, "touch", 0, 0, 0), up(1, 0, 0, 50), cancel(1), tick(350)]), [tap({ x: 0, y: 0 }, "touch")])
+})
+
+test("a mouse move with the button up drops the press whose release was lost: no tap, no pan, a drag ends, and the pointer hovers", () => {
+  const released = { pointerType: "mouse", buttons: 0 }
+  const lost = run([down(1, "mouse", 0, 0, 0), move(1, 1, 0, released)])
+  assert.deepEqual(lost.effects, [{ kind: "hover" }])
+  assert.ok(!pressing(lost.state))
+  assert.deepEqual(run([move(1, 30, 0, released), up(1, 30, 0, 100)], WAITING, lost.state).effects, [{ kind: "hover" }])
+  const dragged = run([down(1, "mouse", 0, 0, 0), move(1, 10, 0, { pointerType: "mouse" }), move(1, 20, 0, released), move(1, 40, 0, released)])
+  assert.deepEqual(dragged.effects.slice(2), [END, { kind: "hover" }, { kind: "hover" }])
+  assert.deepEqual(effectsOf([down(1, "mouse", 0, 0, 0), move(1, 1, 0, { pointerType: "mouse", buttons: 3 }), up(1, 1, 0, 50)]), [tap({ x: 1, y: 0 }, "mouse")])
+})
+
+test("only a mouse, or a pointer read as one, moves released with its main button up", () => {
+  const releasedOf = (pointerType: string, buttons: number) => {
+    const input = move(1, 0, 0, { pointerType, buttons })
+    return input.kind === "move" ? input.released : assert.fail(input.kind)
+  }
+  assert.deepEqual(
+    [releasedOf("mouse", 0), releasedOf("", 0), releasedOf("mouse", 2), releasedOf("mouse", 1), releasedOf("mouse", 3), releasedOf("touch", 0), releasedOf("pen", 0)],
+    [true, true, true, false, false, false, false],
+  )
+})
+
+test("a press anywhere on the page but on the figure is read as outside it", () => {
+  const figure = { contains: (node: string) => node.startsWith("figure") }
+  assert.equal(readPressAnywhere(figure, "figure dot"), null)
+  assert.deepEqual(readPressAnywhere(figure, "legend"), { kind: "outside" })
+  assert.deepEqual(readPressAnywhere(figure, null), { kind: "outside" })
+  assert.deepEqual(readPressAnywhere(null, "figure dot"), { kind: "outside" })
+})
+
+test("the settings set how long a finger tap waits and how many pixels a held double tap drags to double the zoom", () => {
+  const tuned = gestureSettings({ tapWaitMs: 123, oneFingerPxPerDoubling: 77 })
+  const lifted = run([down(1, "touch", 100, 100, 0), up(1, 100, 100, 50)], tuned)
+  assert.equal(deadline(lifted.state), 173)
+  assert.deepEqual(run([tick(172)], tuned, lifted.state).effects, [])
+  const zoomed = run([down(2, "touch", 100, 100, 150), move(2, 100, 108), move(2, 100, 185)], tuned, lifted.state)
+  assert.deepEqual(zoomed.effects.slice(-1), [{ kind: "zoom", around: { x: 100, y: 100 }, logFactor: Math.LN2 }])
 })
 
 test("a pointer that is not pressed hovers when it moves and changes nothing when lifted or cancelled, whatever is pressed", () => {
