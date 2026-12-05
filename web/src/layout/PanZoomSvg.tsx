@@ -2,12 +2,32 @@ import { useEffect, useLayoutEffect, useRef, type PointerEvent, type ReactNode, 
 import { useConfig } from "../config/useConfig.ts"
 import type { Screen } from "../forms/form.ts"
 import type { Point } from "../preview/placement.ts"
-import { AT_REST, deadline, gestureSettings, instant, pressing, readPointer, readPressAnywhere, step, type GestureEffect, type GestureInput, type GestureState, type PointerKind } from "./gestures.ts"
+import { AT_REST, deadline, gestureSettings, instant, pressing, readPointer, readPressAnywhere, step, type GestureEffect, type GestureInput, type GestureState, type Motion, type PointerKind } from "./gestures.ts"
+import { panCoast, panCoastAt, zoomCoast, zoomCoastAt } from "./inertia.ts"
 import { glideAt, glideEnds, readWheel, retarget, type Glide, type WheelKind } from "./wheelZoom.ts"
 import { placePopups } from "./placePopups.ts"
-import { carriedStyle, clamp, doubleTapZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
+import { useMediaQuery } from "./useMediaQuery.ts"
+import {
+  carriedStyle,
+  clamp,
+  doubleTapZoom,
+  followingRoom,
+  nudged,
+  scaleRange,
+  scaleRoom,
+  slid,
+  slideRoom,
+  STEP_MS,
+  WHOLE_VIEW,
+  ZOOM_STEP,
+  zoomedAround,
+  zoomedIn,
+  type ZoomRoom,
+  type ZoomView,
+} from "./zoom.ts"
 
 const WHEEL_END_MS = 150
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 
 // `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a mouse double-click on it does not zoom.
 // `onWaiting` names what a finger tap waiting to go off was lifted on, null once it is gone.
@@ -42,9 +62,11 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
   const glide = useRef<Glide | null>(null)
   const gesture = useRef<GestureState<T | null>>(AT_REST)
   const due = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const coast = useRef<number | null>(null)
   const zoom = useConfig(config => config.zoom)
-  const latest = useRef({ onGesture, onZoomed, onTap, onWaiting, zoom, textScale, bounds: { screen, room } })
-  latest.current = { onGesture, onZoomed, onTap, onWaiting, zoom, textScale, bounds: { screen, room } }
+  const motion: Motion = useMediaQuery(REDUCED_MOTION) ? "reduced" : "full"
+  const latest = useRef({ onGesture, onZoomed, onTap, onWaiting, zoom, motion, textScale, bounds: { screen, room } })
+  latest.current = { onGesture, onZoomed, onTap, onWaiting, zoom, motion, textScale, bounds: { screen, room } }
   const roomShown = useRef<ZoomRoom | null>(null)
 
   const toSvg = (client: Point): Point => {
@@ -81,7 +103,22 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
     apply()
   }
 
+  const stopCoast = () => {
+    if (coast.current !== null) cancelAnimationFrame(coast.current)
+    coast.current = null
+  }
+
+  // `frame` moves the view to where the glide is at `now`, and says whether it goes on.
+  const coastWith = (frame: (now: number) => boolean) => {
+    stopCoast()
+    const next = () => {
+      coast.current = frame(performance.now()) ? requestAnimationFrame(next) : null
+    }
+    coast.current = requestAnimationFrame(next)
+  }
+
   useLayoutEffect(() => {
+    stopCoast()
     view.current = followingRoom(view.current, roomShown.current, { screen, room })
     roomShown.current = room
     apply()
@@ -147,6 +184,7 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      stopCoast()
       // Firefox reports mouse wheels in lines only when deltaMode is read before the deltas.
       const sample = { deltaMode: e.deltaMode, deltaX: e.deltaX, deltaY: e.deltaY, ctrlKey: e.ctrlKey }
       const options = latest.current.zoom
@@ -165,6 +203,7 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
     }
 
     const step = (at: Point, aim: (from: number) => number) => {
+      stopCoast()
       hold()
       glideTo(at, aim, STEP_MS)
       releaseAfter(Math.max(WHEEL_END_MS, STEP_MS))
@@ -176,6 +215,7 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
       slide: by => {
         const next = nudged(view.current, by, svgRef.current?.getScreenCTM()?.a ?? 0)
         if (next === view.current) return
+        stopCoast()
         glide.current = null
         view.current = next
         apply()
@@ -185,6 +225,7 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
     const onGestureStart = (e: GestureEvent) => {
       e.preventDefault()
       safariGestures = true
+      stopCoast()
       if (pressing(gesture.current)) return
       safariScale = e.scale
       glide.current = null
@@ -259,11 +300,38 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
       case "zoom":
         glide.current = null
         zoomAround(toSvg(effect.around), Math.exp(effect.logFactor))
+        return
+      case "fling": {
+        const pxPerUnit = svgRef.current?.getScreenCTM()?.a ?? 0
+        const coasting = pxPerUnit > 0 && panCoast(effect.velocity, slideRoom(view.current, latest.current.bounds, pxPerUnit), latest.current.zoom.inertiaHalfLifeMs, performance.now())
+        if (!coasting) return
+        let travelled: Point = { x: 0, y: 0 }
+        coastWith(now => {
+          const { offset, done } = panCoastAt(coasting, now)
+          view.current = slid(view.current, { x: (offset.x - travelled.x) / pxPerUnit, y: (offset.y - travelled.y) / pxPerUnit }, latest.current.bounds)
+          travelled = offset
+          apply()
+          return !done
+        })
+        return
+      }
+      case "pinchFling": {
+        const coasting = zoomCoast(effect.rate, scaleRoom(view.current, latest.current.bounds.screen), latest.current.zoom.pinchInertiaHalfLifeMs, performance.now())
+        if (!coasting) return
+        const around = toSvg(effect.around)
+        let travelled = 0
+        coastWith(now => {
+          const { offset, done } = zoomCoastAt(coasting, now)
+          zoomAround(around, Math.exp(offset - travelled))
+          travelled = offset
+          return !done
+        })
+      }
     }
   }
 
   const run = (input: GestureInput<T | null>, event: PointerEvent | null) => {
-    const { state, effects } = step(gesture.current, input, gestureSettings(latest.current.zoom))
+    const { state, effects } = step(gesture.current, input, gestureSettings(latest.current.zoom, latest.current.motion))
     gesture.current = state
     svgRef.current?.classList.toggle("dragging", pressing(state))
     clearTimeout(due.current)
@@ -277,19 +345,25 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
   useEffect(() => {
     const onDownAnywhere = (e: globalThis.PointerEvent) => {
       const input = readPressAnywhere(svgRef.current, e.target instanceof Node ? e.target : null)
-      if (input) running.current(input, null)
+      if (!input) return
+      stopCoast()
+      running.current(input, null)
     }
     document.addEventListener("pointerdown", onDownAnywhere, { capture: true })
     return () => {
       document.removeEventListener("pointerdown", onDownAnywhere, { capture: true })
       clearTimeout(due.current)
+      stopCoast()
     }
   }, [])
 
   const onPointer = (e: PointerEvent<SVGSVGElement>) => {
-    const input = readPointer(e, targetAt)
+    const input = readPointer(e, targetAt, coast.current !== null)
     if (!input) return
-    if (input.kind === "down") e.currentTarget.setPointerCapture(e.pointerId)
+    if (input.kind === "down") {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      stopCoast()
+    }
     run(input, e)
   }
 

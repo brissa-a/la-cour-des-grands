@@ -15,6 +15,7 @@ import {
   type GestureSettings,
   type GestureState,
   type Instant,
+  type Motion,
   type PointerId,
   type PointerSample,
   type Tap,
@@ -22,19 +23,21 @@ import {
 
 type Target = string | null
 
-const WAITING: GestureSettings = gestureSettings({ tapWaitMs: 300, oneFingerPxPerDoubling: 128 })
+const WAITING: GestureSettings = gestureSettings({ tapWaitMs: 300, oneFingerPxPerDoubling: 128, inertia: true }, "full")
 const AT_ONCE: GestureSettings = { ...WAITING, finger: { ...WAITING.finger, waits: false } }
 
 function sample(type: string, pointerId: number, x: number, y: number, extra: Partial<PointerSample> = {}): PointerSample {
   return { type, pointerId, pointerType: "touch", button: 0, buttons: 1, timeStamp: 0, clientX: x, clientY: y, shiftKey: false, ...extra }
 }
 
-function read(event: PointerSample, target: Target = null): GestureInput<Target> {
-  return readPointer(event, () => target) ?? assert.fail(`${event.type} read as nothing`)
+function read(event: PointerSample, target: Target = null, gliding = false): GestureInput<Target> {
+  return readPointer(event, () => target, gliding) ?? assert.fail(`${event.type} read as nothing`)
 }
 
 const down = (id: number, pointerType: string, x: number, y: number, time: number) => read(sample("pointerdown", id, x, y, { pointerType, timeStamp: time }))
+const stopping = (id: number, pointerType: string, x: number, y: number, time: number) => read(sample("pointerdown", id, x, y, { pointerType, timeStamp: time }), null, true)
 const move = (id: number, x: number, y: number, extra: Partial<PointerSample> = {}) => read(sample("pointermove", id, x, y, extra))
+const moveAt = (id: number, x: number, y: number, time: number) => move(id, x, y, { timeStamp: time })
 const up = (id: number, x: number, y: number, time: number, target: Target = null, shiftKey = false) => read(sample("pointerup", id, x, y, { timeStamp: time, shiftKey }), target)
 const cancel = (id: number) => read(sample("pointercancel", id, 0, 0))
 const tick = (time: number): GestureInput<Target> => ({ kind: "tick", time: instant(time) })
@@ -67,13 +70,14 @@ test("a press, a move, a lift and a cancel are read with their pointer, place an
     return "PA1"
   }
   const event = { pointerId: 7, pointerType: "touch", button: 0, buttons: 1, timeStamp: 120, clientX: 30, clientY: 40, shiftKey: true }
-  assert.deepEqual(readPointer({ ...event, type: "pointerdown" }, targetAt), { kind: "down", id: 7, pointer: "touch", at: { x: 30, y: 40 }, time: 120 })
-  assert.deepEqual(readPointer({ ...event, type: "pointermove", button: -1 }, targetAt), { kind: "move", id: 7, at: { x: 30, y: 40 }, released: false })
-  assert.deepEqual(readPointer({ ...event, type: "pointercancel" }, targetAt), { kind: "cancel", id: 7 })
+  assert.deepEqual(readPointer({ ...event, type: "pointerdown" }, targetAt, false), { kind: "down", id: 7, pointer: "touch", at: { x: 30, y: 40 }, time: 120, stopsGlide: false })
+  assert.deepEqual(readPointer({ ...event, type: "pointerdown" }, targetAt, true), { kind: "down", id: 7, pointer: "touch", at: { x: 30, y: 40 }, time: 120, stopsGlide: true })
+  assert.deepEqual(readPointer({ ...event, type: "pointermove", button: -1 }, targetAt, true), { kind: "move", id: 7, at: { x: 30, y: 40 }, time: 120, released: false })
+  assert.deepEqual(readPointer({ ...event, type: "pointercancel" }, targetAt, true), { kind: "cancel", id: 7 })
   assert.deepEqual(looked, [])
-  assert.deepEqual(readPointer({ ...event, type: "pointerup" }, targetAt), { kind: "up", id: 7, at: { x: 30, y: 40 }, time: 120, target: "PA1", shift: true })
+  assert.deepEqual(readPointer({ ...event, type: "pointerup" }, targetAt, true), { kind: "up", id: 7, at: { x: 30, y: 40 }, time: 120, target: "PA1", shift: true })
   assert.deepEqual(looked, [{ x: 30, y: 40 }])
-  assert.equal(readPointer({ ...event, type: "pointerover" }, targetAt), null)
+  assert.equal(readPointer({ ...event, type: "pointerover" }, targetAt, false), null)
 })
 
 test("a pen presses like a finger, and a pointer the browser cannot name like a mouse", () => {
@@ -90,7 +94,7 @@ test("a pen presses like a finger, and a pointer the browser cannot name like a 
 })
 
 test("a press with another button than the main one is no gesture", () => {
-  for (const button of [1, 2, 5]) assert.equal(readPointer(sample("pointerdown", 1, 0, 0, { pointerType: "mouse", button }), () => null), null)
+  for (const button of [1, 2, 5]) assert.equal(readPointer(sample("pointerdown", 1, 0, 0, { pointerType: "mouse", button }), () => null, false), null)
 })
 
 test("a mouse click taps at once, on the deputy under the pointer where the button comes up", () => {
@@ -291,7 +295,7 @@ test("a press anywhere on the page but on the figure is read as outside it", () 
 })
 
 test("the settings set how long a finger tap waits and how many pixels a held double tap drags to double the zoom", () => {
-  const tuned = gestureSettings({ tapWaitMs: 123, oneFingerPxPerDoubling: 77 })
+  const tuned = gestureSettings({ tapWaitMs: 123, oneFingerPxPerDoubling: 77, inertia: true }, "full")
   const lifted = run([down(1, "touch", 100, 100, 0), up(1, 100, 100, 50)], tuned)
   assert.equal(deadline(lifted.state), 173)
   assert.deepEqual(run([tick(172)], tuned, lifted.state).effects, [])
@@ -326,7 +330,13 @@ test("a pointer that is not pressed hovers when it moves and changes nothing whe
 export function impossible(id: PointerId, time: Instant, fingerTap: Tap<Target> & { readonly pointer: "touch" }, at: Point): readonly unknown[] {
   const named: string = "touch"
   // @ts-expect-error a pointer kind is one of the browser's three, never a raw string
-  const rawKind: GestureInput<Target> = { kind: "down", id, pointer: named, at, time }
+  const rawKind: GestureInput<Target> = { kind: "down", id, pointer: named, at, time, stopsGlide: false }
+  // @ts-expect-error a press always says whether it stops a glide, which makes it no tap
+  const unsaid: GestureInput<Target> = { kind: "down", id, pointer: "touch", at, time }
+  // @ts-expect-error a move always carries its time, which measures a fling's speed
+  const timeless: GestureInput<Target> = { kind: "move", id, at, released: false }
+  // @ts-expect-error motion is full or reduced by the system, nothing else
+  const unknownMotion: Motion = "none"
   // @ts-expect-error a mouse tap never waits
   const mouseWaits: GestureState<Target> = { kind: "waiting", tap: { ...fingerTap, pointer: "mouse" }, until: time }
   // @ts-expect-error a tap always says what was under the pointer at the lift, a deputy or nothing
@@ -340,10 +350,118 @@ export function impossible(id: PointerId, time: Instant, fingerTap: Tap<Target> 
   // @ts-expect-error a mouse press is no finger's
   const fingerClick: GestureState<Target> = { kind: "clicking", pointer: { id, pointer: "touch", start: at, at }, secondClick: false }
   // @ts-expect-error a gesture under way holds a pointer at least
-  const empty: GestureState<Target> = { kind: "moving", pointers: [] }
+  const empty: GestureState<Target> = { kind: "moving", pointers: [], trail: [{ time, centre: at, spread: 0 }], lifted: null }
   // @ts-expect-error a time is read from the clock, not any number
   const anyTime: GestureInput<Target> = { kind: "tick", time: 400 }
   // @ts-expect-error a pointer id is read from the browser, not any number
   const anyId: GestureInput<Target> = { kind: "cancel", id: 1 }
-  return [rawKind, mouseWaits, blindTap, blindLift, loose, adrift, fingerClick, empty, anyTime, anyId]
+  return [rawKind, unsaid, timeless, unknownMotion, mouseWaits, blindTap, blindLift, loose, adrift, fingerClick, empty, anyTime, anyId]
 }
+
+const fling = (x: number, y: number): GestureEffect<Target> => ({ kind: "fling", velocity: { x, y } })
+const lastEffect = (inputs: readonly GestureInput<Target>[], settings = WAITING) => effectsOf(inputs, settings).at(-1)
+
+// Leaves the slop at 10 ms, races to 100 px at 20 ms, then slows: 20 px from 150 to 200 ms, 80 px from 200 to 250 ms.
+const RACED = [down(1, "mouse", 0, 0, 0), moveAt(1, 5, 10, 10), moveAt(1, 50, 100, 20), moveAt(1, 55, 110, 150), moveAt(1, 65, 130, 200), moveAt(1, 105, 210, 250)]
+
+test("a drag released in motion is flung at its speed over its last 100 ms of moves, after the end of the gesture", () => {
+  assert.deepEqual(effectsOf([...RACED, up(1, 105, 210, 260)]).slice(-2), [END, fling(0.5, 1)])
+  const touched = [down(1, "touch", 0, 0, 0), moveAt(1, 0, 10, 10), moveAt(1, 0, 40, 60), moveAt(1, -30, 90, 110)]
+  assert.deepEqual(lastEffect([...touched, up(1, -30, 90, 120)]), fling(-0.3, 0.8))
+})
+
+test("a drag released more than 50 ms after its last move is let go where it stands", () => {
+  assert.deepEqual(lastEffect([...RACED, up(1, 105, 210, 300)]), fling(0.5, 1))
+  assert.deepEqual(lastEffect([...RACED, up(1, 105, 210, 301)]), END)
+})
+
+test("a drag slower than 0.3 px per ms is let go where it stands", () => {
+  const slow = (y: number) => [down(1, "touch", 0, 0, 0), moveAt(1, 0, 10, 10), moveAt(1, 0, y, 110), up(1, 0, y, 115)]
+  assert.deepEqual(lastEffect(slow(40)), fling(0, 0.3))
+  assert.deepEqual(lastEffect(slow(39)), END)
+})
+
+test("a drag moved at a single instant has no speed to throw", () => {
+  assert.deepEqual(lastEffect([down(1, "touch", 0, 0, 0), moveAt(1, 0, 10, 10), moveAt(1, 0, 90, 10), up(1, 0, 90, 20)]), END)
+})
+
+test("a fling faster than 4 px per ms is thrown at 4, in its own direction", () => {
+  const thrown = lastEffect([down(1, "touch", 0, 0, 0), moveAt(1, 0, 10, 10), moveAt(1, 60, 90, 20), up(1, 60, 90, 25)])
+  assert.equal(thrown?.kind, "fling")
+  assert.ok(Math.abs(thrown.velocity.x - 2.4) < 1e-12 && Math.abs(thrown.velocity.y - 3.2) < 1e-12, JSON.stringify(thrown))
+})
+
+// Fingers 110 px apart when the pinch leaves its slop at 10 ms, `spread` px apart at 110 ms, centred on half of it.
+const pinch = (spread: number) => [down(1, "touch", 0, 0, 0), down(2, "touch", 100, 0, 0), moveAt(2, 110, 0, 10), moveAt(2, spread, 0, 110)]
+
+test("a pinch whose fingers come up within 100 ms of each other prolongs the zoom around its last centre, and throws no drag", () => {
+  const rate = Math.log(121 / 110) / 100
+  const pinched = [...pinch(121), up(1, 0, 0, 120)]
+  assert.deepEqual(effectsOf([...pinched, moveAt(2, 300, 0, 200), up(2, 300, 0, 220)]).slice(-2), [END, { kind: "pinchFling", around: { x: 60.5, y: 0 }, rate }])
+  assert.deepEqual(lastEffect([...pinched, up(2, 121, 0, 221)]), END)
+})
+
+test("a pinch slower than 0.0005 per ms, or held 50 ms still before its fingers come up, is let go where it stands", () => {
+  assert.deepEqual(lastEffect([...pinch(116), up(1, 0, 0, 120), up(2, 116, 0, 130)]), { kind: "pinchFling", around: { x: 58, y: 0 }, rate: Math.log(116 / 110) / 100 })
+  assert.deepEqual(lastEffect([...pinch(115), up(1, 0, 0, 120), up(2, 115, 0, 130)]), END)
+  assert.equal(lastEffect([...pinch(121), up(1, 0, 0, 160), up(2, 121, 0, 170)])?.kind, "pinchFling")
+  assert.deepEqual(lastEffect([...pinch(121), up(1, 0, 0, 161), up(2, 121, 0, 170)]), END)
+})
+
+test("a pinch exactly at the slowest rate still prolongs the zoom", () => {
+  const rate = Math.log(121 / 110) / 100
+  const settings = { ...WAITING, fling: { ...(WAITING.fling ?? assert.fail("inertia on")), minRate: rate } }
+  assert.deepEqual(lastEffect([...pinch(121), up(1, 0, 0, 120), up(2, 121, 0, 130)], settings), { kind: "pinchFling", around: { x: 60.5, y: 0 }, rate })
+})
+
+test("a quick pinch prolongs the zoom at 0.004 per ms at most, either way", () => {
+  const rateOf = (spread: number) => {
+    const effect = lastEffect([...pinch(spread), up(2, spread, 0, 115), up(1, 0, 0, 120)])
+    return effect?.kind === "pinchFling" ? effect.rate : null
+  }
+  assert.equal(rateOf(300), 0.004)
+  assert.equal(rateOf(30), -0.004)
+})
+
+test("a pinch from or onto fingers at the same point throws nothing", () => {
+  const through = (first: number, last: number) => [
+    down(1, "touch", 0, 0, 0),
+    down(2, "touch", 100, 0, 0),
+    moveAt(2, 50, 0, 10),
+    moveAt(2, first, 0, 200),
+    moveAt(2, last, 0, 250),
+    up(1, 0, 0, 255),
+    up(2, last, 0, 260),
+  ]
+  assert.deepEqual(lastEffect(through(0, 30)), END)
+  assert.deepEqual(lastEffect(through(30, 0)), END)
+})
+
+test("the last finger of a pinch lifted more than 100 ms after the others is flung by its own drag since", () => {
+  const dragged = [...pinch(121), up(1, 0, 0, 120), moveAt(2, 121, 30, 200), moveAt(2, 121, 80, 250), up(2, 121, 80, 255)]
+  assert.deepEqual(lastEffect(dragged), fling(0, 1))
+})
+
+test("with inertia off, or motion reduced by the system, nothing is flung", () => {
+  const off = gestureSettings({ tapWaitMs: 300, oneFingerPxPerDoubling: 128, inertia: false }, "full")
+  const reduced = gestureSettings({ tapWaitMs: 300, oneFingerPxPerDoubling: 128, inertia: true }, "reduced")
+  for (const settings of [off, reduced]) {
+    assert.deepEqual(lastEffect([...RACED, up(1, 105, 210, 260)], settings), END)
+    assert.deepEqual(lastEffect([...pinch(121), up(1, 0, 0, 120), up(2, 121, 0, 130)], settings), END)
+  }
+})
+
+test("a press that stops a glide neither taps, waits nor starts a double tap, but drags and pinches", () => {
+  for (const pointer of ["touch", "mouse"]) {
+    const stopped = run([stopping(1, pointer, 10, 10, 0), up(1, 10, 10, 50, "PA1")])
+    assert.deepEqual([stopped.effects, stopped.waits, deadline(stopped.state)], [[], [], null])
+    assert.deepEqual(run([down(2, pointer, 10, 10, 100), up(2, 10, 10, 150, "PA2"), tick(1000)], WAITING, stopped.state).effects, [tap({ x: 10, y: 10 }, pointer === "mouse" ? "mouse" : "touch", "PA2")])
+  }
+  const held = run([stopping(1, "touch", 0, 0, 0), moveAt(1, 0, 7, 10)])
+  assert.ok(pressing(held.state))
+  assert.deepEqual(run([up(2, 0, 7, 20)], WAITING, held.state).state, held.state)
+  assert.deepEqual(run([moveAt(2, 0, 30, 15)], WAITING, held.state).effects, [{ kind: "hover" }])
+  assert.deepEqual(run([moveAt(1, 0, 8, 20)], WAITING, held.state).effects, [START, { kind: "pan", from: { x: 0, y: 7 }, to: { x: 0, y: 8 }, factor: 1 }])
+  const pinched = run([down(2, "touch", 100, 0, 20), moveAt(2, 120, 0, 30)], WAITING, held.state)
+  assert.deepEqual(pinched.effects, [START, { kind: "pan", from: { x: 50, y: 3.5 }, to: { x: 60, y: 3.5 }, factor: Math.hypot(120, 7) / Math.hypot(100, 7) }])
+})

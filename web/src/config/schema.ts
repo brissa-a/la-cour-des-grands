@@ -3,7 +3,7 @@ import { isRecord, type JsonRecord } from "../data/json.ts"
 const LEAF = Symbol("leaf")
 
 export type Leaf<T> = {
-  readonly [LEAF]: true
+  readonly [LEAF]: typeof LEAF
   readonly fallback: T
   readonly expected: string
   readonly description: string
@@ -20,7 +20,7 @@ export type Parsed<C> = { ok: true; config: C } | { ok: false; errors: string[] 
 
 export function integer(min: number, max: number, fallback: number, description: string): Leaf<number> {
   return {
-    [LEAF]: true,
+    [LEAF]: LEAF,
     fallback,
     description,
     expected: `un entier entre ${min} et ${max}`,
@@ -30,7 +30,7 @@ export function integer(min: number, max: number, fallback: number, description:
 
 export function decimal(min: number, max: number, fallback: number, description: string): Leaf<number> {
   return {
-    [LEAF]: true,
+    [LEAF]: LEAF,
     fallback,
     description,
     expected: `un nombre entre ${min} et ${max}`,
@@ -38,8 +38,18 @@ export function decimal(min: number, max: number, fallback: number, description:
   }
 }
 
+export function toggle(fallback: boolean, description: string): Leaf<boolean> {
+  return {
+    [LEAF]: LEAF,
+    fallback,
+    description,
+    expected: "true ou false",
+    read: value => (typeof value === "boolean" ? value : undefined),
+  }
+}
+
 export function defaults<S extends Schema>(schema: S): ConfigOf<S> {
-  return readConfig(schema, {}, {}, [])
+  return readConfig(schema, {}, {}).config
 }
 
 export function parseConfig<S extends Schema>(schema: S, text: string, previous: ConfigOf<S>): Parsed<ConfigOf<S>> {
@@ -49,19 +59,13 @@ export function parseConfig<S extends Schema>(schema: S, text: string, previous:
   } catch (error) {
     return { ok: false, errors: [`JSON invalide : ${error instanceof Error ? error.message : String(error)}`] }
   }
-  const errors: string[] = []
-  const config = readConfig(schema, json, previous, errors)
+  const { config, errors } = readConfig(schema, json, previous)
   return errors.length ? { ok: false, errors } : { ok: true, config }
 }
 
 export function nodeAt(schema: Schema, path: readonly string[]): Schema | Leaf<unknown> | undefined {
-  let node: Schema | Leaf<unknown> = schema
-  for (const key of path) {
-    if (isLeaf(node) || !Object.hasOwn(node, key)) return undefined
-    const child: Schema | Leaf<unknown> | undefined = node[key]
-    if (child === undefined) return undefined
-    node = child
-  }
+  let node: Schema | Leaf<unknown> | undefined = schema
+  for (const key of path) node = node === undefined || isLeaf(node) || !Object.hasOwn(node, key) ? undefined : node[key]
   return node
 }
 
@@ -69,10 +73,11 @@ export function isLeaf(node: Schema | Leaf<unknown>): node is Leaf<unknown> {
   return LEAF in node
 }
 
-function readConfig<S extends Schema>(schema: S, value: unknown, previous: JsonRecord, errors: string[]): ConfigOf<S> {
+function readConfig<S extends Schema>(schema: S, value: unknown, previous: JsonRecord): { readonly config: ConfigOf<S>; readonly errors: string[] } {
+  const errors: string[] = []
   const config = readNode(schema, value, previous, "", errors)
   // oxlint-disable-next-line typescript/consistent-type-assertions -- readNode gives each key of the schema the value its leaf read, its fallback or its previous value, as ConfigOf spells out; TypeScript cannot follow that walk
-  return config as ConfigOf<S>
+  return { config: config as ConfigOf<S>, errors }
 }
 
 function readNode(schema: Schema, value: unknown, previous: JsonRecord, path: string, errors: string[]): JsonRecord {

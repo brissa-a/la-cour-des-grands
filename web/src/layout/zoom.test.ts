@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { carriedStyle, doubleTapZoom, followingRoom, keyZoom, nudged, onStage, scaleRange, slid, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, zoomRoom, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
+import { carriedStyle, doubleTapZoom, followingRoom, keyZoom, nudged, onStage, scaleRange, scaleRoom, slid, slideRoom, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, zoomRoom, type KeyPress, type KeyTarget, type ZoomBounds } from "./zoom.ts"
 import type { DoubleTap, PointerKind } from "./gestures.ts"
 
 const CENTER = { x: 300, y: 200 }
@@ -202,4 +202,25 @@ test("a keyboard reveal leaves the whole view, or an svg with no size on the scr
   const view = { x: -10, y: -5, scale: 2 }
   assert.equal(nudged(WHOLE_VIEW, { x: 30, y: -12 }, 1.5), WHOLE_VIEW)
   assert.equal(nudged(view, { x: 30, y: -12 }, 0), view)
+})
+
+test("a glide on a computer has as many screen pixels of room each way as the zoomed figure can slide before its edges stop on the room's", () => {
+  assert.deepEqual(slideRoom({ x: -1500, y: -1000, scale: 4 }, ROOMED, 2), { x: { below: 1920, above: 2880 }, y: { below: 1180, above: 1940 } })
+  assert.deepEqual(slideRoom({ x: -60, y: -1590, scale: 4 }, ROOMED, 2), { x: { below: 4800, above: 0 }, y: { below: 0, above: 3120 } })
+  assert.deepEqual(slideRoom({ x: 100, y: -2000, scale: 4 }, ROOMED, 1), { x: { below: 2560, above: 0 }, y: { below: 0, above: 1970 } })
+})
+
+test("a glide has no room on a computer's whole view, and all the room on a phone or before the room is measured", () => {
+  const none = { below: 0, above: 0 }
+  const any = { below: Infinity, above: Infinity }
+  assert.deepEqual(slideRoom({ x: 0, y: 0, scale: 1 + 1e-3 }, ROOMED, 2), { x: none, y: none })
+  assert.deepEqual(slideRoom({ x: 0, y: 0, scale: 1.01 }, DESKTOP, 2), { x: any, y: any })
+  assert.deepEqual(slideRoom({ x: 0, y: 0, scale: 1 }, PHONE, 2), { x: any, y: any })
+})
+
+test("a pinch's glide has the scale's room each way, in natural log, up to 20 and down to the fitted figure or half of it on a phone", () => {
+  assert.deepEqual(scaleRoom({ x: 0, y: 0, scale: 2 }, "desktop"), { below: Math.log(2), above: Math.log(10) })
+  assert.deepEqual(scaleRoom({ x: 0, y: 0, scale: 2 }, "phone"), { below: Math.log(4), above: Math.log(10) })
+  assert.deepEqual(scaleRoom({ x: 0, y: 0, scale: 25 }, "phone"), { below: Math.log(50), above: 0 })
+  assert.deepEqual(scaleRoom({ x: 0, y: 0, scale: 0.9 }, "desktop"), { below: 0, above: Math.log(20 / 0.9) })
 })

@@ -112,7 +112,7 @@ function keyedStorage(entries: Record<string, string> = {}) {
   }
 }
 
-function options(config: Config): { readonly path: readonly [string, string]; readonly value: number }[] {
+function options(config: Config): { readonly path: readonly [string, string]; readonly value: number | boolean }[] {
   return Object.entries(config).flatMap(([group, values]) => Object.entries(values).map(([option, value]) => ({ path: [group, option] as const, value })))
 }
 
@@ -134,7 +134,7 @@ test("every option explains in the settings panel what it does, with its range a
     const name = path.join(".")
     assert.equal(help.kind, "option", name)
     assert.ok(help.description.length > 40, `${name} needs an explanation`)
-    assert.match(help.expected, /entre/)
+    assert.match(help.expected, /entre|true ou false/)
     assert.equal(help.fallback, value, name)
   }
 })
@@ -220,4 +220,51 @@ test("a storage that cannot be read gives the defaults, and only a corrupt saved
   } finally {
     warn.mock.restore()
   }
+})
+
+test("inertia is switched on or off by a boolean only, and its two half-lives run from 10 ms to a second", () => {
+  const store = createConfigStore(null)
+  assert.equal(store.get().zoom.inertia, true)
+  assert.equal(store.save('{ "zoom": { "inertia": false, "inertiaHalfLifeMs": 10, "pinchInertiaHalfLifeMs": 1000 } }').ok, true)
+  assert.deepEqual([store.get().zoom.inertia, store.get().zoom.inertiaHalfLifeMs, store.get().zoom.pinchInertiaHalfLifeMs], [false, 10, 1000])
+  const wrong = store.save('{ "zoom": { "inertia": "true", "inertiaHalfLifeMs": 9, "pinchInertiaHalfLifeMs": 1001 } }')
+  assert.deepEqual(wrong.ok ? [] : wrong.errors, [
+    "zoom.inertia doit être true ou false",
+    "zoom.inertiaHalfLifeMs doit être un entier entre 10 et 1000",
+    "zoom.pinchInertiaHalfLifeMs doit être un entier entre 10 et 1000",
+  ])
+  assert.equal(store.save('{ "zoom": { "inertia": 0 } }').ok, false)
+  assert.equal(store.get().zoom.inertia, false)
+})
+
+test("a decimal option takes the bounds of its range, not a hair past them", () => {
+  const store = createConfigStore(null)
+  assert.equal(store.save('{ "zoom": { "scrollRate": 0, "pinchRate": 0.1 } }').ok, true)
+  assert.equal(store.save('{ "zoom": { "scrollRate": 0.02 } }').ok, true)
+  const wrong = store.save('{ "zoom": { "scrollRate": -0.0001, "pinchRate": 0.1001 } }')
+  assert.deepEqual(wrong.ok ? [] : wrong.errors, ["zoom.scrollRate doit être un nombre entre 0 et 0.02", "zoom.pinchRate doit être un nombre entre 0 et 0.1"])
+})
+
+test("text that is not JSON is reported with the parser's reason", () => {
+  const broken = createConfigStore(null).save("{ preview: }")
+  assert.equal(broken.ok, false)
+  const [message, ...more] = broken.errors
+  assert.match(message ?? "", /^JSON invalide : \S/)
+  assert.deepEqual(more, [])
+})
+
+test("a config or a group of options that is not an object is reported and nothing is applied", () => {
+  const store = createConfigStore(null)
+  const before = store.get()
+  const group = store.save('{ "preview": 3, "zoom": { "inertia": false } }')
+  assert.deepEqual(group.ok ? [] : group.errors, ["preview doit être un objet"])
+  const whole = store.save("[1]")
+  assert.deepEqual(whole.ok ? [] : whole.errors, ["La configuration doit être un objet"])
+  assert.equal(store.get(), before)
+})
+
+test("the settings panel has no help for a name the options inherit from JavaScript", () => {
+  assert.deepEqual(keyHelp(["toString"]), { kind: "unknown" })
+  assert.deepEqual(keyHelp(["zoom", "constructor"]), { kind: "unknown" })
+  assert.deepEqual(keyHelp(["zoom", "speed", "more"]), { kind: "unknown" })
 })
