@@ -11,6 +11,7 @@ import { dotMotion, motionOf, transitionOf, waveFor, type Motion, type MotionPre
 import { FixedSvg, type FixedHandlers } from "./FixedSvg.tsx"
 import { DOT_SCALE, FOCUS_SCALE, locate, projection, RING_STROKE } from "./projection.ts"
 import { PanZoomSvg, type GestureHandlers, type ZoomInput } from "./PanZoomSvg.tsx"
+import { ringsOf, type RingKind } from "./rings.ts"
 
 const SNAP_MIN_PX = 10
 const HYSTERESIS_PX = 3
@@ -242,7 +243,7 @@ function Rings({
   showPhotos: boolean
 }) {
   const { target } = usePreview(store)
-  const ring = (id: DeputyId, kind: "selected" | "hovered") => {
+  const ring = (id: DeputyId, kind: RingKind) => {
     const p = placedById.get(id)
     if (!p) return null
     const r = radius * DOT_SCALE * FOCUS_SCALE
@@ -260,9 +261,7 @@ function Rings({
   }
   return (
     <g className="rings">
-      {selected && ring(selected, "selected")}
-      {target && target !== selected && ring(target, "hovered")}
-      {waiting && waiting !== selected && waiting !== target && ring(waiting, "hovered")}
+      {ringsOf(selected, target, waiting).map(({ id, kind }) => ring(id, kind))}
     </g>
   )
 }
