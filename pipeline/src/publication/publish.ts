@@ -1,6 +1,6 @@
 import { readFile, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { parseJson, record, text } from "../core/json.ts";
-import { type CountedFiles, type Counts, type Refusal, type Snapshot, countsOf, readSnapshotCatalog, refusalsOf } from "./guards.ts";
+import { type CountedFiles, type Counts, type Moved, type Refusal, type Snapshot, countsOf, readSnapshotCatalog, reviewOf } from "./guards.ts";
 import { discard, isMissing, makeDirectory, replaceAtomically } from "./files.ts";
 import { type DataRoot, type SnapshotPath, layout } from "./paths.ts";
 import { collectGarbage, readSnapshot, stage } from "./store.ts";
@@ -20,6 +20,7 @@ export type Outcome =
       readonly previous: DataVersion | null;
       readonly counts: Counts;
       readonly override: { readonly refusals: readonly Refusal[] } | null;
+      readonly moved: readonly Moved[];
       readonly warning: string | null;
     }
   | { readonly status: "unchanged"; readonly version: DataVersion; readonly counts: Counts }
@@ -29,6 +30,7 @@ export type Outcome =
       readonly previous: DataVersion | null;
       readonly counts: Counts;
       readonly refusals: readonly [Refusal, ...Refusal[]];
+      readonly moved: readonly Moved[];
       readonly warning: string | null;
     };
 
@@ -145,13 +147,16 @@ export async function publish({ root, sources, counted, now }: Publication): Pro
     const candidate = { dir: staged.dir, sizes: staged.sizes, catalog: await readSnapshotCatalog(staged.dir) };
     const counts = await countsOf(candidate, published, counted);
     if (staged.version === previous) return { status: "unchanged", version: staged.version, counts };
-    const [refusal, ...refusals] = await refusalsOf(candidate, published, counted);
+    const {
+      refusals: [refusal, ...refusals],
+      moved,
+    } = await reviewOf(candidate, published, counted);
     if (refusal !== undefined) {
       const warning = await setAside(root, staged.dir, staged.version, now());
-      return { status: "rejected", version: staged.version, previous, counts, refusals: [refusal, ...refusals], warning };
+      return { status: "rejected", version: staged.version, previous, counts, refusals: [refusal, ...refusals], moved, warning };
     }
     const warning = await point(root, staged.dir, staged.version, now());
-    return { status: "published", version: staged.version, previous, counts, override: null, warning };
+    return { status: "published", version: staged.version, previous, counts, override: null, moved, warning };
   } finally {
     await rm(staged.dir, { recursive: true, force: true });
   }
@@ -167,7 +172,7 @@ export async function publishRejected(root: DataRoot, version: DataVersion, coun
   const published = await currentSnapshot(paths, current);
   const candidate = { dir, sizes: read.sizes, catalog: await readSnapshotCatalog(dir) };
   const counts = await countsOf(candidate, published, counted);
-  const refusals = await refusalsOf(candidate, published, counted);
+  const { refusals, moved } = await reviewOf(candidate, published, counted);
   const warning = await point(root, dir, version, now());
-  return { status: "published", version, previous: current?.version ?? null, counts, override: { refusals }, warning };
+  return { status: "published", version, previous: current?.version ?? null, counts, override: { refusals }, moved, warning };
 }

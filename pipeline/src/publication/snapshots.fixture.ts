@@ -75,6 +75,25 @@ export function standard(options: { deputies?: number; votes?: readonly string[]
   };
 }
 
+export type Positions = Readonly<Record<string, readonly string[]>>;
+
+export type Edited = { readonly contents: Contents; readonly edit: (catalog: CatalogJson) => void };
+
+export function withPositions(contents: Contents, positions: Positions): Edited {
+  const tables = Object.entries(positions).map(
+    ([file, votes]): Table => ({ file, key: "deputy_id", columns: votes.map((v) => ({ name: v, type: "category" })), rows: [["PA1", ...votes.map(() => "for")]] }),
+  );
+  const edit = (catalog: CatalogJson) => {
+    for (const entry of catalog.files) {
+      const votes = typeof entry.file === "string" ? positions[entry.file] : undefined;
+      if (votes === undefined) continue;
+      delete entry.features;
+      entry.columnsOf = { entity: "vote", count: votes.length, feature: { title: "Position", type: "category", values: "deputies/values/civility.csv" } };
+    }
+  };
+  return { contents: { ...contents, tables: [...contents.tables, ...tables] }, edit };
+}
+
 export async function sourcesOf(dir: string): Promise<Map<SnapshotPath, string>> {
   return new Map((await filesUnder(dir)).map((file): [SnapshotPath, string] => [snapshotPath(file), `${dir}/${file}`]));
 }
