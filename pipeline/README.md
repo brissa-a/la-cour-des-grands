@@ -73,7 +73,7 @@ Before `current.json` moves, the candidate is checked, against the current versi
 
 - at least 550 deputies, and no more than 2 % fewer than in the current version;
 - no fewer votes than in the current version;
-- every entry and every column of the current catalog still there, except a generated-columns file (a bill's votes in `deputies/votes/`, named after the bill's title) whose columns are all in generated-columns files of the same folder: a renamed bill moves its votes to a new file, and the run logs the move;
+- every entry and every column of the current catalog still there; for a generated-columns file (a bill's votes in `deputies/votes/`, named after the bill's title) each of its columns must be in a generated-columns file of the same folder, itself or another: a renamed bill moves its votes to a new file and the run logs the move, a file may lose votes to another file whose name it takes over, and a vote found in no such file is refused, whether or not its file kept its name;
 - no empty file;
 - each catalog entry matches its file: size, row count, header;
 - every file the catalog references exists, and every value of an `image` column is the path of a file of the snapshot;

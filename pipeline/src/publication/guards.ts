@@ -113,26 +113,37 @@ function countRefusals(candidate: Snapshot, current: Snapshot | null, counted: C
   return refusals;
 }
 
-async function movedInto(candidate: Snapshot, current: Snapshot, file: SnapshotPath): Promise<Moved["into"] | null> {
-  const lost = await generatedColumns(current, file);
-  const siblings = [...candidate.catalog.values()].filter((e) => e.shape.kind === "generated-columns" && dirname(e.file) === dirname(file));
-  const holders = await Promise.all(siblings.map(async (e) => ({ file: e.file, columns: new Set(await generatedColumns(candidate, e.file)) })));
-  if (!lost.every((column) => holders.some((h) => h.columns.has(column)))) return null;
-  const [first, ...others] = holders.filter((h) => lost.some((column) => h.columns.has(column))).map((h) => h.file);
-  return first === undefined ? null : [first, ...others];
+type Holder = { readonly file: SnapshotPath; readonly columns: ReadonlySet<string> };
+
+async function holdersOf(candidate: Snapshot, folder: string): Promise<Holder[]> {
+  const siblings = [...candidate.catalog.values()].filter((e) => e.shape.kind === "generated-columns" && dirname(e.file) === folder);
+  return Promise.all(siblings.map(async (e) => ({ file: e.file, columns: new Set(await generatedColumns(candidate, e.file)) })));
 }
 
 type Loss = { readonly kind: "checked"; readonly refusals: readonly Refusal[] } | { readonly kind: "moved"; readonly moved: Moved };
 
+const checked = (refusals: readonly Refusal[]): Loss => ({ kind: "checked", refusals });
+
+async function generatedLoss(candidate: Snapshot, current: Snapshot, file: SnapshotPath, kept: boolean): Promise<Loss> {
+  const columns = await generatedColumns(current, file);
+  const holders = await holdersOf(candidate, dirname(file));
+  const unheld = columns.filter((column) => !holders.some((h) => h.columns.has(column)));
+  if (kept) return checked(unheld.map((column): Refusal => ({ guard: "column-missing", file, column })));
+  const [first, ...others] = holders.filter((h) => columns.some((column) => h.columns.has(column))).map((h) => h.file);
+  return unheld.length > 0 || first === undefined ? checked([{ guard: "entry-missing", file }]) : { kind: "moved", moved: { file, into: [first, ...others] } };
+}
+
 async function lossOf(candidate: Snapshot, current: Snapshot, entry: CatalogEntry): Promise<Loss> {
   const kept = candidate.catalog.get(entry.file);
-  if (kept === undefined) {
-    const into = entry.shape.kind === "generated-columns" ? await movedInto(candidate, current, entry.file) : null;
-    return into === null ? { kind: "checked", refusals: [{ guard: "entry-missing", file: entry.file }] } : { kind: "moved", moved: { file: entry.file, into } };
+  switch (entry.shape.kind) {
+    case "generated-columns":
+      return generatedLoss(candidate, current, entry.file, kept !== undefined);
+    case "table": {
+      if (kept === undefined) return checked([{ guard: "entry-missing", file: entry.file }]);
+      const columns = new Set(kept.shape.kind === "table" ? kept.shape.columns.map((c) => c.name) : []);
+      return checked(entry.shape.columns.filter((c) => !columns.has(c.name)).map((c): Refusal => ({ guard: "column-missing", file: entry.file, column: c.name })));
+    }
   }
-  const columns = new Set(kept.shape.kind === "table" ? kept.shape.columns.map((c) => c.name) : []);
-  const missing = entry.shape.kind === "table" ? entry.shape.columns.filter((c) => !columns.has(c.name)) : [];
-  return { kind: "checked", refusals: missing.map((c): Refusal => ({ guard: "column-missing", file: entry.file, column: c.name })) };
 }
 
 async function lostEntries(candidate: Snapshot, current: Snapshot): Promise<Review> {
