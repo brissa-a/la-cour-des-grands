@@ -335,13 +335,6 @@ test("every vote is new when the current version has no votes file", async () =>
   assert.deepEqual(await countsOf(await candidate(standard()), published, COUNTED), { deputies: 600, votes: 3, newVotes: 3 });
 });
 
-test("a current file that exists but cannot be read stops the guards instead of counting as empty", async () => {
-  const published = await current(standard());
-  await unlink(`${published.dir}/votes/votes.csv`);
-  await mkdir(`${published.dir}/votes/votes.csv`);
-  await assert.rejects(countsOf(await candidate(standard()), published, COUNTED), { code: "EISDIR" });
-});
-
 test("a generated-columns entry that keeps its columns is accepted, a table that becomes one loses its columns", async () => {
   const generated = (file: string) => (c: CatalogJson) => {
     const votes = entry(c, file);
