@@ -12,6 +12,8 @@ import { openDiskCache } from "../src/disk.ts"
 import { perClientDownloads } from "../src/downloads.ts"
 import { given, ORIGIN } from "../src/fixture.test.ts"
 import { createImages, type RenderLine } from "../src/images.ts"
+import type { SideLegend } from "../../web/src/layout/sideLegend.ts"
+import { createLegends, drawLegend } from "../src/legends.ts"
 import { renderQueue } from "../src/queue.ts"
 import type { Releases } from "../src/releases.ts"
 import { createRenderer, type Renderer } from "../src/renderer.ts"
@@ -46,7 +48,7 @@ async function startService(captured: ReadDataFile = FILES.read, served: DataFil
   })
   const server = createService({
     site,
-    page: { template: parseTemplate(site.index), origin: ORIGIN, render, logLegendFailed: () => undefined },
+    page: { template: parseTemplate(site.index), origin: ORIGIN, render, legends: createLegends({ queue: renderQueue<SideLegend | null>({ concurrency: 1, capacity: 12, perClient: 2, timeoutMs: 30_000 }), draw: drawLegend, waitMs: 30_000, kept: 100, logFailed: () => undefined }) },
     releases: () => releases,
     pointer: () => POINTER,
     data: served,

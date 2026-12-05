@@ -13,6 +13,8 @@ import { openDiskCache, type DiskCache } from "./disk.ts"
 import { perClientDownloads, type DownloadLimits, type Downloads } from "./downloads.ts"
 import { DATA, eventually, NEW as CURRENT, OLD as OLDER, openDescriptorsOn, ORIGIN, RENDER, viewOf } from "./fixture.test.ts"
 import { createImages, type Images, type RenderLine } from "./images.ts"
+import type { SideLegend } from "../../web/src/layout/sideLegend.ts"
+import { createLegends, drawLegend } from "./legends.ts"
 import { renderQueue, type QueueLimits, type RenderQueue } from "./queue.ts"
 import type { Release, Releases } from "./releases.ts"
 import type { CaptureTarget } from "./renderer.ts"
@@ -126,7 +128,7 @@ async function startService({ behaviour = "draw", limits = LIMITS, waitMs = 8_00
   const gate = perClientDownloads(downloads)
   const server = createService({
     site: SITE,
-    page: { template: parseTemplate(SITE.index), origin: ORIGIN, render: RENDER, logLegendFailed: () => undefined },
+    page: { template: parseTemplate(SITE.index), origin: ORIGIN, render: RENDER, legends: createLegends({ queue: renderQueue<SideLegend | null>({ concurrency: 1, capacity: 12, perClient: 2, timeoutMs: 30_000 }), draw: drawLegend, waitMs: 30_000, kept: 100, logFailed: () => undefined }) },
     releases,
     pointer: () => pointer,
     data: createDataFiles(DATA_ROOT, { keptBytes: 1_000_000, compressions: 2 }),
@@ -328,6 +330,16 @@ test("a crawler fetching a page gets its image drawn ahead, unless the page name
   assert.equal(unknown.status, 200)
   await settle()
   assert.equal(drawing.renders.length - before, 1)
+})
+
+test("a crawler's page is described with its figure's counts; a browser's gets them only once a crawler has had them read", async () => {
+  const fresh = await startService()
+  const description = async (agent: string) => /<meta property="og:description" content="([^"]*)"/.exec((await raw(fresh.port, "/?vote=VTANR5L17V242&color=vote", "GET", { "user-agent": agent })).body.toString())?.[1]
+  const browser = "Mozilla/5.0 Firefox/140.0"
+  assert.equal(await description(browser), "Adopté · Scrutin public ordinaire du 4 novembre 2024 · Vote n° 242 en couleur · Siège en hémicycle")
+  const counted = "Adopté · 2 pour, 1 contre, 1 abstention, 1 non-votant · Scrutin public ordinaire du 4 novembre 2024 · Vote n° 242 en couleur · Siège en hémicycle"
+  assert.equal(await description(CRAWLER), counted)
+  assert.equal(await description(browser), counted)
 })
 
 test("a crawler's page draws its image ahead only on an idle render slot, never waiting in the queue ahead of the images networks ask for", async () => {

@@ -31,3 +31,35 @@ export function parseCsv<const C extends string, const O extends string = never>
   if (read.kind === "unreadable") throw new Error(read.reason)
   return read.rows
 }
+
+// The named columns alone, read row by row: a bill's positions file holds a column per vote, which a full reading turns into some 45 MB of rows.
+export function parseCsvColumns<const C extends string>(path: string, text: string, columns: readonly C[]): Row<C>[] {
+  const read: { header: readonly string[] | null; problem: string | null } = { header: null, problem: null }
+  const rows: Row<C>[] = []
+  Papa.parse<string[]>(text, {
+    skipEmptyLines: true,
+    step: ({ data, errors }, parser) => {
+      const { header } = read
+      read.problem = errors[0]?.message ?? (header === null ? missingColumns(data, columns) : fieldCountProblem(data, header))
+      if (read.problem !== null) parser.abort()
+      else if (header === null) read.header = data
+      else rows.push(projected(header, data, columns))
+    },
+  })
+  if (read.problem !== null) throw new Error(`${path}: ${read.problem}`)
+  return rows
+}
+
+function missingColumns(header: readonly string[], columns: readonly string[]): string | null {
+  const missing = columns.filter(column => !header.includes(column))
+  return missing.length ? `missing columns ${missing.join(", ")}` : null
+}
+
+function fieldCountProblem(row: readonly string[], header: readonly string[]): string | null {
+  return row.length === header.length ? null : `expected ${header.length} fields but parsed ${row.length}`
+}
+
+function projected<const C extends string>(header: readonly string[], row: readonly string[], columns: readonly C[]): Row<C> {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- the header holds every column, checked on its line, and this row has as many cells as the header
+  return Object.fromEntries(columns.map(column => [column, row[header.indexOf(column)]])) as Row<C>
+}

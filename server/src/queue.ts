@@ -52,9 +52,14 @@ export function renderQueue<T>({ concurrency, capacity, perClient, timeoutMs }: 
   // Surplus renders start only when no fair one waits, so ahead of a newcomer one client never has more than perClient renders, its running ones included.
   function lineFor(client: ClientId, admission: Admission): "now" | "fair" | "surplus" | null {
     if (running < concurrency) return "now"
-    if (admission === "idleOnly") return null
-    const line = (held.get(client) ?? 0) < perClient ? "fair" : "surplus"
-    return lines[line].length < capacity ? line : null
+    switch (admission) {
+      case "idleOnly":
+        return null
+      case "wait": {
+        const line = (held.get(client) ?? 0) < perClient ? "fair" : "surplus"
+        return lines[line].length < capacity ? line : null
+      }
+    }
   }
 
   return {

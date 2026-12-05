@@ -1,4 +1,4 @@
-import { memoize, type Memoize } from "../address/memoize.ts"
+import { memoize } from "../address/memoize.ts"
 import type { Catalog } from "../data/catalog.ts"
 import { loadConstituencyMap, type Atlas } from "../data/constituencyMap.ts"
 import { deputiesOf, loadAssemblyTables, type Deputies } from "../data/deputies.ts"
@@ -12,7 +12,7 @@ import { valueReadingOf } from "../sources/read.ts"
 import { createFeatureCache, type FeatureValues } from "../sources/values.ts"
 import { shownView, type View } from "../view/view.ts"
 import { sittingOn } from "../votes/sitting.ts"
-import { createVoteSource, type ReadVote } from "../votes/sources.ts"
+import { createVoteSource, voteColumns, type ReadVote } from "../votes/sources.ts"
 import type { Vote, VoteIndex } from "../votes/votes.ts"
 
 export type Figure = {
@@ -22,10 +22,10 @@ export type Figure = {
   readonly atlas: () => Promise<Atlas>
 }
 
-export async function loadFigure(read: ReadText, catalog: Catalog, keepVoteFiles: Memoize = memoize): Promise<Figure> {
+export async function loadFigure(read: ReadText, catalog: Catalog): Promise<Figure> {
   const deputies = deputiesOf("", await loadAssemblyTables(read, Promise.resolve(catalog)))
   const cache = createFeatureCache(createFeatureStore(deputies.initRows, read))
-  const votes = createVoteSource(catalog, deputies.people, read, keepVoteFiles)
+  const votes = createVoteSource(catalog, deputies.people, read, voteColumns(read))
   const atlas = memoize(() => loadConstituencyMap(read).then(map => ({ map, labels: deputies.constituencyLabels })))
   return { deputies, values: cache.load, readVote: votes.read, atlas: () => atlas(null) }
 }
@@ -33,8 +33,8 @@ export async function loadFigure(read: ReadText, catalog: Catalog, keepVoteFiles
 // The legend the site draws beside this view's figure, from the same readings, on the same deputies.
 export async function figureLegend(view: View, votes: VoteIndex, figure: Figure): Promise<SideLegend | null> {
   const { scrutin } = shownView(view)
-  const listed = scrutin === null ? undefined : votes.byId.get(scrutin)
-  const vote = listed === undefined ? null : await figure.readVote(listed)
+  const listed = scrutin && votes.byId.get(scrutin)
+  const vote = listed ? await figure.readVote(listed) : null
   const sitting = (vote && sittingOn(figure.deputies, vote.reading.roster)) ?? figure.deputies.sitting
   const drawn = sitting.deputies.map(deputy => deputy.id)
   const color = view.color.of

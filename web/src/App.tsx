@@ -81,7 +81,7 @@ import { HEMICYCLE, readsVote, viewParams, type ParsedView, type View } from "./
 import type { VotePosition } from "./votes/positions.ts"
 import { sittingOn } from "./votes/sitting.ts"
 import { voteFinder } from "./votes/voteSearch.ts"
-import { createVoteSource, type ReadVote } from "./votes/sources.ts"
+import { createVoteSource, wholeFiles, type ReadVote } from "./votes/sources.ts"
 import { drawnVote, shownVote, useVoteView } from "./votes/useVoteView.ts"
 import { VOTES_FILE, type Vote } from "./votes/votes.ts"
 
@@ -104,7 +104,7 @@ type Props = {
 }
 
 export function App({ assembly, features, positions, cache, initial, chrome, read }: Props) {
-  const votes = useMemo(() => createVoteSource(assembly.catalog, assembly.people, read), [assembly, read])
+  const votes = useMemo(() => createVoteSource(assembly.catalog, assembly.people, read, wholeFiles(read)), [assembly, read])
   const finder = useMemo(() => voteFinder(votes.index), [votes])
   const voteCount = rowCount(assembly.catalog, VOTES_FILE)
   const [panel, setPanel] = useState(() => initialState(initial))

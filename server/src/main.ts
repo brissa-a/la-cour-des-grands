@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
+import type { SideLegend } from "../../web/src/layout/sideLegend.ts"
 import { canonicalView, renderId } from "./canonical.ts"
 import { CAPTURE_SETTINGS } from "./capture.ts"
 import { readConfig } from "./config.ts"
@@ -8,6 +9,7 @@ import { openDiskCache, removeTemporaries, writeAtomically } from "./disk.ts"
 import { perClientDownloads } from "./downloads.ts"
 import { createFallback } from "./fallback.ts"
 import { createImages } from "./images.ts"
+import { createLegends, drawLegend } from "./legends.ts"
 import { renderQueue } from "./queue.ts"
 import { reasonOf } from "./reason.ts"
 import { retained, watchReleases, type Releases } from "./releases.ts"
@@ -28,6 +30,10 @@ const POINTER_POLL_MS = 30_000
 const REQUEST_WAIT_MS = 8_000
 const QUEUE = { concurrency: 2, capacity: 12, perClient: 2, timeoutMs: 12_000 } as const
 const FALLBACK_RETRY_MS = 60_000
+// One legend at a time, drawn only for link preview robots: reading a bill's positions file blocks the event loop.
+const LEGEND_QUEUE = { concurrency: 1, capacity: 12, perClient: 2, timeoutMs: 30_000 } as const
+const LEGEND_WAIT_MS = 4_000
+const LEGENDS_KEPT = 2_000
 // Traefik opens a connection to the service for each request in flight, thousands at once for a class loading the photos: past Node's
 // default of 511 waiting to be accepted, each connection dropped waits a second or more for its handshake again. Capped by
 // net.core.somaxconn, raised to match in docker-compose.yml.
@@ -58,6 +64,8 @@ const downloads = perClientDownloads(DOWNLOADS)
 const renderer = createRenderer(site, data.read, config.browser)
 const queue = renderQueue<Buffer>(QUEUE)
 const images = createImages({ releases: () => state(), cache, queue, render: renderer.render, renderId: render, waitMs: REQUEST_WAIT_MS, log: line => log("render", line), now: () => performance.now() })
+const legendQueue = renderQueue<SideLegend | null>(LEGEND_QUEUE)
+const legends = createLegends({ queue: legendQueue, draw: drawLegend, waitMs: LEGEND_WAIT_MS, kept: LEGENDS_KEPT, logFailed: (version, reason) => log("legend-failed", { version, reason }) })
 const fallback = createFallback({
   draw: release => images.image(release, canonicalView(new URLSearchParams(), release.data)),
   save: jpeg => writeAtomically(fallbackFile, jpeg),
@@ -80,14 +88,14 @@ state = watch.state
 
 const server = createService({
   site,
-  page: { template: parseTemplate(site.index), origin: config.origin, render, logLegendFailed: (version, reason) => log("legend-failed", { version, reason }) },
+  page: { template: parseTemplate(site.index), origin: config.origin, render, legends },
   releases: watch.state,
   pointer: watch.pointer,
   data,
   downloads,
   images,
   fallback: fallback.image,
-  health: () => ({ status: "ok", data: watch.state().kind, version: currentVersion(), pointed: watch.pointed(), render, renders: { running: queue.running(), waiting: queue.waiting(), clients: queue.clients(), ...images.health() }, downloads: downloads.counts(), cacheBytes: cache.bytes() }),
+  health: () => ({ status: "ok", data: watch.state().kind, version: currentVersion(), pointed: watch.pointed(), render, renders: { running: queue.running(), waiting: queue.waiting(), clients: queue.clients(), ...images.health() }, legends: { running: legendQueue.running(), waiting: legendQueue.waiting() }, downloads: downloads.counts(), cacheBytes: cache.bytes() }),
   logError: error => log("error", { reason: error instanceof Error ? (error.stack ?? error.message) : reasonOf(error) }),
 }, MAX_CONNECTIONS)
 

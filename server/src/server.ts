@@ -8,6 +8,7 @@ import { isLinkPreviewCrawler } from "./crawlers.ts"
 import type { DataFiles } from "./dataFiles.ts"
 import type { Downloads } from "./downloads.ts"
 import type { ImageAnswer, Images } from "./images.ts"
+import { VISITOR } from "./legends.ts"
 import { answerPage, type PageSite } from "./page.ts"
 import type { Releases } from "./releases.ts"
 import { bodyFor, encoded, fileType, PAGE_TYPE, preferredEncoding, type Encoding, type StaticSite } from "./site.ts"
@@ -91,9 +92,10 @@ async function handle(request: IncomingMessage, answered: AbortSignal, deps: Ser
   switch (url.pathname) {
     case "/": {
       const question = target.indexOf("?")
-      const answer = await answerPage(question === -1 ? null : target.slice(question + 1), deps.releases(), deps.page)
+      const linkPreview = isLinkPreviewCrawler(request.headers["user-agent"])
+      const answer = await answerPage(question === -1 ? null : target.slice(question + 1), deps.releases(), deps.page, linkPreview ? { kind: "linkPreview", client } : VISITOR)
       if (answer.kind === "redirect") return redirect(301, answer.location, PAGE_CACHE)
-      if (answer.prerender !== null && isLinkPreviewCrawler(request.headers["user-agent"])) deps.images.prerender(answer.prerender.release, answer.prerender.view, client)
+      if (answer.prerender !== null && linkPreview) deps.images.prerender(answer.prerender.release, answer.prerender.view, client)
       return { status: 200, headers: { "content-type": PAGE_TYPE, "cache-control": PAGE_CACHE }, body: encoded(Buffer.from(answer.html), encoding), encoding, varies: true }
     }
     case "/index.html":

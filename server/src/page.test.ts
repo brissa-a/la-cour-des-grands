@@ -1,22 +1,34 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
+import type { DataVersion } from "../../web/src/data/version.ts"
+import type { SideLegend } from "../../web/src/layout/sideLegend.ts"
 import { PLACE, SEAT } from "../../web/src/sources/shapes.ts"
 import { DATA, ORIGIN, RENDER, SHA } from "./fixture.test.ts"
+import { clientId } from "./client.ts"
+import { createLegends, drawLegend, VISITOR, type Asker } from "./legends.ts"
 import { answerPage, type PageAnswer, type PageSite } from "./page.ts"
+import { renderQueue } from "./queue.ts"
 import type { Releases } from "./releases.ts"
 import { parseTemplate } from "./tags.ts"
 
 const TEMPLATE = parseTemplate(readFileSync(new URL("../../web/index.html", import.meta.url), "utf8"))
-const SITE: PageSite = { template: TEMPLATE, origin: ORIGIN, render: RENDER, logLegendFailed: () => undefined }
-const READY: Releases = { kind: "ready", current: { version: SHA, data: DATA }, previous: null }
+const ROBOT: Asker = { kind: "linkPreview", client: clientId("192.0.2.1") }
 
-function answer(rawQuery: string | null, releases = READY): Promise<PageAnswer> {
-  return answerPage(rawQuery, releases, SITE)
+function siteLogging(logFailed: (version: DataVersion, reason: string) => void = () => undefined): PageSite {
+  const queue = renderQueue<SideLegend | null>({ concurrency: 1, capacity: 12, perClient: 2, timeoutMs: 30_000 })
+  return { template: TEMPLATE, origin: ORIGIN, render: RENDER, legends: createLegends({ queue, draw: drawLegend, waitMs: 30_000, kept: 100, logFailed }) }
 }
 
-async function page(rawQuery: string | null): Promise<string> {
-  const answered = await answer(rawQuery)
+const SITE = siteLogging()
+const READY: Releases = { kind: "ready", current: { version: SHA, data: DATA }, previous: null }
+
+function answer(rawQuery: string | null, releases = READY, asker = ROBOT): Promise<PageAnswer> {
+  return answerPage(rawQuery, releases, SITE, asker)
+}
+
+async function page(rawQuery: string | null, asker = ROBOT): Promise<string> {
+  const answered = await answer(rawQuery, READY, asker)
   assert.ok(answered.kind === "page", `${rawQuery ?? "no query"} should be served`)
   return answered.html
 }
@@ -113,10 +125,19 @@ test("a shared view is described by its result, then the counts its figure shows
   assert.equal(tag(await page(null), "og:description"), "1 LFI-NFP, 1 LIOT, 1 RN, 1 siège sans député · Les députés de l&#39;Assemblée nationale · Données au 10 octobre 2026")
 })
 
+test("a visitor's page is described without counts until a link preview robot has had them read for that view", async () => {
+  const query = "vote=VTANR5L17V242&color=vote&deputy=PA720892"
+  const described = "Scrutin public ordinaire du 4 novembre 2024 · Vote n° 242 en couleur · Siège en hémicycle"
+  assert.equal(tag(await page(query, VISITOR), "og:description"), `Adopté · ${described}`)
+  const counted = tag(await page(query), "og:description")
+  assert.notEqual(counted, `Adopté · ${described}`)
+  assert.equal(tag(await page(query, VISITOR), "og:description"), counted)
+})
+
 test("a version whose figure cannot be read is still described, without counts, and the failure is logged with its version", async () => {
   const logged: string[] = []
   const broken: Releases = { kind: "ready", current: { version: SHA, data: { ...DATA, figure: () => Promise.reject(new Error("deputies/values/group.csv: HTTP 404")) } }, previous: null }
-  const answered = await answerPage("vote=VTANR5L17V242&color=vote", broken, { ...SITE, logLegendFailed: (version, reason) => logged.push(`${version} ${reason}`) })
+  const answered = await answerPage("vote=VTANR5L17V242&color=vote", broken, siteLogging((version, reason) => logged.push(`${version} ${reason}`)), ROBOT)
   assert.ok(answered.kind === "page")
   assert.equal(tag(answered.html, "og:description"), "Adopté · Scrutin public ordinaire du 4 novembre 2024 · Vote n° 242 en couleur · Siège en hémicycle")
   assert.deepEqual(logged, [`${SHA} deputies/values/group.csv: HTTP 404`])
@@ -128,5 +149,5 @@ test("before the first data version is known, any link gets the page with its st
 
 export const unproven: readonly unknown[] = [
   // @ts-expect-error the tags are built on PUBLIC_ORIGIN once checked by publicOrigin, never on a request's Host
-  answerPage(null, READY, { ...SITE, origin: "http://evil.example" }),
+  answerPage(null, READY, { ...SITE, origin: "http://evil.example" }, ROBOT),
 ]
