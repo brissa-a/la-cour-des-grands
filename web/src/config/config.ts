@@ -1,5 +1,5 @@
 import type { Segment } from "./jsonKeys.ts"
-import { decimal, defaults, integer, isLeaf, nodeAt, parseConfig, type ConfigOf, type Schema } from "./schema.ts"
+import { decimal, defaults, integer, isLeaf, nodeAt, parseConfig, toggle, type ConfigOf, type Schema } from "./schema.ts"
 
 const SCHEMA = {
   preview: {
@@ -46,6 +46,34 @@ const SCHEMA = {
       1000,
       200,
       "Durée, en millisecondes, du mouvement qui amène le zoom à sa cible après un cran de molette. Un nouveau cran prolonge le mouvement sans le freiner. À 0, le zoom saute directement à sa cible.",
+    ),
+    tapWaitMs: integer(
+      0,
+      1000,
+      300,
+      "Attente, en millisecondes, entre le lever du doigt et l'effet d'une touche sur la figure (carte, fiche ou fermeture), le temps de voir si une seconde touche suit : deux touches rapides zooment, deux doigts posés et levés dans ce délai dézooment. 300 comme Google Maps. À 0, la touche agit aussitôt et ces deux gestes ne marchent plus. La souris n'attend jamais.",
+    ),
+    oneFingerPxPerDoubling: integer(
+      10,
+      1000,
+      128,
+      "Glissé vertical, en pixels, qui double le zoom quand le doigt reste posé à la seconde de deux touches rapides : vers le bas il zoome, vers le haut il dézoome. 128 comme Google Maps.",
+    ),
+    inertia: toggle(
+      true,
+      "Élan de la figure quand on la lâche en mouvement, au doigt ou à la souris, comme sur Google Maps : elle continue sur sa lancée et ralentit jusqu'à s'arrêter. Un pincement lâché en mouvement prolonge un peu le zoom. Lâchée lentement ou après un arrêt du doigt, la figure s'arrête net. Le moindre appui, la molette ou un bouton de zoom l'arrête aussitôt. Jamais d'élan quand le système demande de réduire les animations. Le trackpad garde son propre élan, que ce réglage ne touche pas.",
+    ),
+    inertiaHalfLifeMs: integer(
+      10,
+      1000,
+      80,
+      "Freinage de l'élan après un glissé : la vitesse est divisée par deux toutes les tant de millisecondes. Plus c'est long, plus la figure va loin. À 80, un lancer ordinaire s'arrête en une demi-seconde environ.",
+    ),
+    pinchInertiaHalfLifeMs: integer(
+      10,
+      1000,
+      40,
+      "Freinage du zoom qui se prolonge après un pincement : sa vitesse est divisée par deux toutes les tant de millisecondes. Plus court que pour un glissé, l'élan du zoom reste petit.",
     ),
   },
   address: {

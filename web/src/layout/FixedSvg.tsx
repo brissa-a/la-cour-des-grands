@@ -1,7 +1,13 @@
-import type { ReactNode, RefObject } from "react"
-import type { PointerHandlers } from "./PanZoomSvg.tsx"
+import type { MouseEvent, PointerEvent, ReactNode, RefObject } from "react"
 
-type Props = Omit<PointerHandlers, "onGesture" | "hits"> & { viewBox: string; svgRef: RefObject<SVGSVGElement | null>; children: ReactNode }
+export type FixedHandlers = {
+  readonly onHover: (e: PointerEvent) => void
+  readonly onLeave: () => void
+  readonly onDown: (e: PointerEvent) => void
+  readonly onTap: (e: MouseEvent) => void
+}
+
+type Props = FixedHandlers & { viewBox: string; svgRef: RefObject<SVGSVGElement | null>; children: ReactNode }
 
 export function FixedSvg({ viewBox, svgRef, children, onHover, onLeave, onDown, onTap }: Props) {
   return (

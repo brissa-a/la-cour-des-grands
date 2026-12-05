@@ -2,6 +2,8 @@ import type { Frame, Screen } from "../forms/form.ts"
 import type { Point, Rect } from "../preview/placement.ts"
 import type { Fit } from "./block.ts"
 import type { FigureArea } from "./freeArea.ts"
+import type { DoubleTap } from "./gestures.ts"
+import type { Room } from "./inertia.ts"
 
 export type ZoomView = { readonly x: number; readonly y: number; readonly scale: number }
 
@@ -46,9 +48,36 @@ function bounded(view: ZoomView, { screen, room }: ZoomBounds): ZoomView {
   if (screen !== "desktop") return view
   if (view.scale <= 1 + SETTLED) return WHOLE_VIEW
   if (!room) return view
-  const { all, seen } = room
-  const { scale } = view
-  return { x: clamp(view.x, seen.right - scale * all.right, seen.left - scale * all.left), y: clamp(view.y, seen.bottom - scale * all.bottom, seen.top - scale * all.top), scale }
+  const { x, y } = spans(view.scale, room)
+  return { x: clamp(view.x, x.least, x.most), y: clamp(view.y, y.least, y.most), scale: view.scale }
+}
+
+type Span = { readonly least: number; readonly most: number }
+
+function spans(scale: number, { all, seen }: ZoomRoom): { readonly x: Span; readonly y: Span } {
+  return {
+    x: { least: seen.right - scale * all.right, most: seen.left - scale * all.left },
+    y: { least: seen.bottom - scale * all.bottom, most: seen.top - scale * all.top },
+  }
+}
+
+const NO_ROOM: Room = { below: 0, above: 0 }
+const ANY_ROOM: Room = { below: Infinity, above: Infinity }
+
+// How far, in screen pixels, the view can slide each way before its bounds stop it.
+export function slideRoom(view: ZoomView, { screen, room }: ZoomBounds, pxPerUnit: number): { readonly x: Room; readonly y: Room } {
+  if (screen !== "desktop") return { x: ANY_ROOM, y: ANY_ROOM }
+  if (view.scale <= 1 + SETTLED) return { x: NO_ROOM, y: NO_ROOM }
+  if (!room) return { x: ANY_ROOM, y: ANY_ROOM }
+  const { x, y } = spans(view.scale, room)
+  const within = (at: number, { least, most }: Span): Room => ({ below: Math.max(0, (at - least) * pxPerUnit), above: Math.max(0, (most - at) * pxPerUnit) })
+  return { x: within(view.x, x), y: within(view.y, y) }
+}
+
+// How far the scale can go each way, in natural log.
+export function scaleRoom(view: ZoomView, screen: Screen): Room {
+  const { least, most } = scaleRange(screen)
+  return { below: Math.max(0, Math.log(view.scale / least)), above: Math.max(0, Math.log(most / view.scale)) }
 }
 
 export function zoomedAround(view: ZoomView, center: Point, factor: number, bounds: ZoomBounds): ZoomView {
@@ -124,9 +153,11 @@ export function keyZoom(press: KeyPress, target: KeyTarget | null, figure: Figur
   return step
 }
 
-export function doubleClickZoom({ shiftKey }: { readonly shiftKey: boolean }, screen: Screen, onDeputy: boolean): number | null {
-  if (screen !== "desktop" || onDeputy) return null
-  return shiftKey ? -ZOOM_STEP : ZOOM_STEP
+// A finger's double tap zooms anywhere, as on Google Maps; a mouse's double-click only off the deputies, unlike Google Maps:
+// its first click opens the sheet, which moves the figure from under the pointer, so the second click lands on the sheet or the legend.
+export function doubleTapZoom({ pointer, target, shift }: DoubleTap<unknown>): number | null {
+  if (pointer === "mouse" && target !== null) return null
+  return shift ? -ZOOM_STEP : ZOOM_STEP
 }
 
 export function clamp(value: number, least: number, most: number): number {

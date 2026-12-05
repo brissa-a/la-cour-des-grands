@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, type RefObject } from "react"
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import type { DeputyId, SeatedDeputy } from "../data/assembly.ts"
 import type { StageInput } from "../embed/chrome.ts"
 import type { Scene } from "../forms/form.ts"
@@ -8,9 +8,10 @@ import { type Geometry, type Hit, type PreviewStore } from "../preview/previewSt
 import { usePreview } from "../preview/usePreview.ts"
 import { HubCaption, Marks } from "./Marks.tsx"
 import { dotMotion, motionOf, transitionOf, waveFor, type Motion, type MotionPreference, type Wave } from "./staging.ts"
-import { FixedSvg } from "./FixedSvg.tsx"
+import { FixedSvg, type FixedHandlers } from "./FixedSvg.tsx"
 import { DOT_SCALE, FOCUS_SCALE, locate, projection, RING_STROKE } from "./projection.ts"
-import { PanZoomSvg, type PointerHandlers, type ZoomInput } from "./PanZoomSvg.tsx"
+import { PanZoomSvg, type GestureHandlers, type ZoomInput } from "./PanZoomSvg.tsx"
+import { ringsOf, type RingKind } from "./rings.ts"
 
 const SNAP_MIN_PX = 10
 const HYSTERESIS_PX = 3
@@ -47,6 +48,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
   const { radius, snap } = scene
   const dotsRef = useRef<SVGGElement>(null)
   const hovered = useRef<DeputyId | null>(null)
+  const [waiting, setWaiting] = useState<DeputyId | null>(null)
   const pointerType = useRef("mouse")
   const wave = useRef<Wave>({ places, at: -Infinity, still: NO_DEPUTIES })
   const lastScene = useRef(scene)
@@ -139,10 +141,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
     dotsRef.current?.ownerSVGElement?.classList.toggle("targeting", hit !== null)
   }
 
-  const handlers: PointerHandlers = {
-    onDown: e => {
-      pointerType.current = e.pointerType
-    },
+  const hovering: Pick<GestureHandlers<Hit>, "onHover" | "onLeave"> = {
     onHover: e => {
       if (e.pointerType === "touch") return
       const hit = hitAt(e.clientX, e.clientY)
@@ -153,12 +152,23 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
       setHovered(null)
       store.leave()
     },
-    onTap: e => onTap(hitAt(e.clientX, e.clientY), pointerType.current),
+  }
+  const gestures: GestureHandlers<Hit> = {
+    ...hovering,
     onGesture: active => {
       if (active) setHovered(null)
       store.gesture(active)
     },
-    hits: client => hitAt(client.x, client.y) !== null,
+    targetAt: client => hitAt(client.x, client.y),
+    onTap,
+    onWaiting: hit => setWaiting(hit?.id ?? null),
+  }
+  const fixed: FixedHandlers = {
+    ...hovering,
+    onDown: e => {
+      pointerType.current = e.pointerType
+    },
+    onTap: e => onTap(hitAt(e.clientX, e.clientY), pointerType.current),
   }
 
   const content = (
@@ -188,7 +198,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
             />
           )
         })}
-        <Rings store={store} selected={selected} placedById={placedById} colorOf={colorOf} radius={radius} showPhotos={showPhotos} />
+        <Rings store={store} selected={selected} waiting={waiting} placedById={placedById} colorOf={colorOf} radius={radius} showPhotos={showPhotos} />
       </g>
     </>
   )
@@ -196,13 +206,13 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
   switch (input) {
     case "panZoom":
       return (
-        <PanZoomSvg svgRef={svgRef} viewBox={viewBox} zoom={zoom} {...handlers}>
+        <PanZoomSvg svgRef={svgRef} viewBox={viewBox} zoom={zoom} {...gestures}>
           {content}
         </PanZoomSvg>
       )
     case "tap":
       return (
-        <FixedSvg svgRef={svgRef} viewBox={viewBox} {...handlers}>
+        <FixedSvg svgRef={svgRef} viewBox={viewBox} {...fixed}>
           {content}
         </FixedSvg>
       )
@@ -218,6 +228,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
 function Rings({
   store,
   selected,
+  waiting,
   placedById,
   colorOf,
   radius,
@@ -225,13 +236,14 @@ function Rings({
 }: {
   store: PreviewStore
   selected: DeputyId | null
+  waiting: DeputyId | null
   placedById: ReadonlyMap<DeputyId, Placed>
   colorOf: (id: DeputyId) => string
   radius: number
   showPhotos: boolean
 }) {
   const { target } = usePreview(store)
-  const ring = (id: DeputyId, kind: "selected" | "hovered") => {
+  const ring = (id: DeputyId, kind: RingKind) => {
     const p = placedById.get(id)
     if (!p) return null
     const r = radius * DOT_SCALE * FOCUS_SCALE
@@ -249,8 +261,7 @@ function Rings({
   }
   return (
     <g className="rings">
-      {selected && ring(selected, "selected")}
-      {target && target !== selected && ring(target, "hovered")}
+      {ringsOf(selected, target, waiting).map(({ id, kind }) => ring(id, kind))}
     </g>
   )
 }
