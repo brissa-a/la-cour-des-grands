@@ -112,8 +112,8 @@ function keyedStorage(entries: Record<string, string> = {}) {
   }
 }
 
-function optionPaths(config: Config): string[][] {
-  return Object.entries(config).flatMap(([group, options]) => Object.keys(options).map(option => [group, option]))
+function options(config: Config): { readonly path: readonly [string, string]; readonly value: number }[] {
+  return Object.entries(config).flatMap(([group, values]) => Object.entries(values).map(([option, value]) => ({ path: [group, option] as const, value })))
 }
 
 test("the settings live under the key earlier visits saved them to", () => {
@@ -127,14 +127,15 @@ test("the settings live under the key earlier visits saved them to", () => {
 
 test("every option explains in the settings panel what it does, with its range and its default", () => {
   const config = createConfigStore(null).get()
-  const paths = optionPaths(config)
-  assert.ok(paths.length > 0)
-  for (const [group = "", option = ""] of paths) {
-    const help = keyHelp([group, option])
-    assert.equal(help.kind, "option", `${group}.${option}`)
-    assert.ok(help.description.length > 40, `${group}.${option} needs an explanation`)
+  const all = options(config)
+  assert.ok(all.length > 0)
+  for (const { path, value } of all) {
+    const help = keyHelp(path)
+    const name = path.join(".")
+    assert.equal(help.kind, "option", name)
+    assert.ok(help.description.length > 40, `${name} needs an explanation`)
     assert.match(help.expected, /entre/)
-    assert.deepEqual(help.fallback, Reflect.get(Reflect.get(config, group), option))
+    assert.equal(help.fallback, value, name)
   }
 })
 
