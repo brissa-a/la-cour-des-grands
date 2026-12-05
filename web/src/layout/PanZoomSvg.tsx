@@ -1,21 +1,27 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from "react"
 import { useConfig } from "../config/useConfig.ts"
 import type { Screen } from "../forms/form.ts"
 import type { Point } from "../preview/placement.ts"
+import { AT_REST, deadline, instant, pressing, readPointer, step, type GestureEffect, type GestureInput, type GestureSettings, type GestureState, type PointerKind } from "./gestures.ts"
 import { glideAt, glideEnds, readWheel, retarget, type Glide, type WheelKind } from "./wheelZoom.ts"
 import { placePopups } from "./placePopups.ts"
-import { carriedStyle, clamp, doubleClickZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
+import { carriedStyle, clamp, doubleClickZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
 
-const DRAG_THRESHOLD_PX = 4
 const WHEEL_END_MS = 150
+// Until fingers wait, a finger taps at once like a mouse. 500 ms is the default double-click time of macOS and Windows.
+const GESTURES: GestureSettings = {
+  slopPx: { mouse: 4, finger: 4 },
+  mouse: { doubleClickMs: 500, nearPx: 4 },
+  finger: { waits: false, waitMs: 300, nearPx: 40, pxPerDoubling: 128 },
+}
 
-export type PointerHandlers = {
-  onHover: (e: PointerEvent) => void
-  onLeave: () => void
-  onDown: (e: PointerEvent) => void
-  onTap: (e: MouseEvent) => void
-  onGesture: (active: boolean) => void
-  hits: (client: Point) => boolean
+// `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a double-click on it does not zoom.
+export type GestureHandlers<T> = {
+  readonly onHover: (e: PointerEvent) => void
+  readonly onLeave: () => void
+  readonly onGesture: (active: boolean) => void
+  readonly targetAt: (client: Point) => T | null
+  readonly onTap: (target: T | null, pointer: PointerKind) => void
 }
 
 // `slide` moves the zoomed view by as many screen pixels, past the edges of its room.
@@ -31,18 +37,18 @@ export type ZoomInput = {
   readonly onZoomed: (zoomedIn: boolean) => void
 }
 
-type Props = PointerHandlers & { viewBox: string; svgRef: RefObject<SVGSVGElement | null>; zoom: ZoomInput; children: ReactNode }
+type Props<T> = GestureHandlers<T> & { viewBox: string; svgRef: RefObject<SVGSVGElement | null>; zoom: ZoomInput; children: ReactNode }
 
-export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, textScale, control, onZoomed }, children, onHover, onLeave, onDown, onTap, onGesture, hits }: Props) {
+export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, textScale, control, onZoomed }, children, onHover, onLeave, onGesture, targetAt, onTap }: Props<T>) {
   const groupRef = useRef<SVGGElement>(null)
   const view = useRef<ZoomView>(WHOLE_VIEW)
   const shownZoomedIn = useRef(false)
   const glide = useRef<Glide | null>(null)
-  const pointers = useRef(new Map<number, { client: Point; start: Point }>())
-  const dragged = useRef(false)
+  const gesture = useRef<GestureState<T | null>>(AT_REST)
+  const due = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const zoom = useConfig(config => config.zoom)
-  const latest = useRef({ onGesture, onZoomed, zoom, textScale, bounds: { screen, room } })
-  latest.current = { onGesture, onZoomed, zoom, textScale, bounds: { screen, room } }
+  const latest = useRef({ onGesture, onZoomed, onTap, zoom, textScale, bounds: { screen, room } })
+  latest.current = { onGesture, onZoomed, onTap, zoom, textScale, bounds: { screen, room } }
   const roomShown = useRef<ZoomRoom | null>(null)
 
   const toSvg = (client: Point): Point => {
@@ -183,7 +189,7 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, tex
     const onGestureStart = (e: GestureEvent) => {
       e.preventDefault()
       safariGestures = true
-      if (pointers.current.size) return
+      if (pressing(gesture.current)) return
       safariScale = e.scale
       glide.current = null
       hold()
@@ -191,7 +197,7 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, tex
 
     const onGestureChange = (e: GestureEvent) => {
       e.preventDefault()
-      if (safariScale === null || pointers.current.size || e.scale <= 0) return
+      if (safariScale === null || pressing(gesture.current) || e.scale <= 0) return
       pending += Math.log(e.scale / safariScale)
       safariScale = e.scale
       zoomAt({ x: e.clientX, y: e.clientY })
@@ -213,6 +219,7 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, tex
     return () => {
       control.current = null
       clearTimeout(ending)
+      clearTimeout(due.current)
       if (frame !== undefined) cancelAnimationFrame(frame)
       for (const target of targets) {
         target.removeEventListener("wheel", onWheel)
@@ -223,41 +230,55 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, tex
     }
   }, [screen])
 
-  const centroidAndSpread = (): { center: Point; spread: number } => {
-    const points = [...pointers.current.values()].map(p => p.client)
-    const center = {
-      x: points.reduce((s, p) => s + p.x, 0) / points.length,
-      y: points.reduce((s, p) => s + p.y, 0) / points.length,
+  const perform = (effect: GestureEffect<T | null>, event: PointerEvent | null) => {
+    switch (effect.kind) {
+      case "hover":
+        if (event) onHover(event)
+        return
+      case "gesture":
+        latest.current.onGesture(effect.active)
+        return
+      case "tap":
+        latest.current.onTap(effect.target, effect.pointer)
+        return
+      case "doubleTap": {
+        const by = doubleClickZoom({ shiftKey: effect.shift }, latest.current.bounds.screen, effect.target !== null)
+        if (by !== null) control.current?.by(by, effect.at)
+        return
+      }
+      case "twoFingerTap":
+        control.current?.by(-ZOOM_STEP, effect.at)
+        return
+      case "pan": {
+        glide.current = null
+        const from = toSvg(effect.from)
+        const to = toSvg(effect.to)
+        view.current = slid(view.current, { x: to.x - from.x, y: to.y - from.y }, latest.current.bounds)
+        if (effect.factor === 1) apply()
+        else zoomAround(to, effect.factor)
+        return
+      }
+      case "zoom":
+        glide.current = null
+        zoomAround(toSvg(effect.around), Math.exp(effect.logFactor))
     }
-    const [a, b] = points
-    const spread = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
-    return { center, spread }
   }
 
-  const onPointerMove = (e: PointerEvent) => {
-    const pointer = pointers.current.get(e.pointerId)
-    if (!pointer) {
-      onHover(e)
-      return
-    }
-    const before = centroidAndSpread()
-    pointer.client = { x: e.clientX, y: e.clientY }
-    const after = centroidAndSpread()
-    if (!dragged.current && Math.hypot(e.clientX - pointer.start.x, e.clientY - pointer.start.y) < DRAG_THRESHOLD_PX) return
-    if (!dragged.current) onGesture(true)
-    dragged.current = true
-    glide.current = null
-    const from = toSvg(before.center)
-    const to = toSvg(after.center)
-    view.current = slid(view.current, { x: to.x - from.x, y: to.y - from.y }, latest.current.bounds)
-    if (before.spread && after.spread) zoomAround(to, after.spread / before.spread)
-    else apply()
+  const run = (input: GestureInput<T | null>, event: PointerEvent | null) => {
+    const { state, effects } = step(gesture.current, input, GESTURES)
+    gesture.current = state
+    svgRef.current?.classList.toggle("dragging", pressing(state))
+    clearTimeout(due.current)
+    const until = deadline(state)
+    if (until !== null) due.current = setTimeout(() => run({ kind: "tick", time: instant(performance.now()) }, null), until - performance.now())
+    for (const effect of effects) perform(effect, event)
   }
 
-  const release = (e: PointerEvent) => {
-    if (!pointers.current.delete(e.pointerId) || pointers.current.size) return
-    svgRef.current?.classList.remove("dragging")
-    if (dragged.current) onGesture(false)
+  const onPointer = (e: PointerEvent<SVGSVGElement>) => {
+    const input = readPointer(e, targetAt)
+    if (!input) return
+    if (input.kind === "down") e.currentTarget.setPointerCapture(e.pointerId)
+    run(input, e)
   }
 
   return (
@@ -265,29 +286,13 @@ export function PanZoomSvg({ viewBox, svgRef, zoom: { screen, room, carried, tex
       ref={svgRef}
       className="pan-zoom"
       viewBox={viewBox}
-      onPointerDown={e => {
-        if (!pointers.current.size) dragged.current = false
-        const client = { x: e.clientX, y: e.clientY }
-        pointers.current.set(e.pointerId, { client, start: client })
-        svgRef.current?.classList.add("dragging")
-        onDown(e)
-      }}
-      onPointerMove={onPointerMove}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onPointerLeave={e => {
-        release(e)
-        onLeave()
-      }}
+      onPointerDown={onPointer}
+      onPointerMove={onPointer}
+      onPointerUp={onPointer}
+      onPointerCancel={onPointer}
+      onPointerLeave={onLeave}
       onClick={e => {
-        if (!dragged.current) onTap(e)
-      }}
-      onDoubleClick={e => {
-        const client = { x: e.clientX, y: e.clientY }
-        const step = doubleClickZoom(e, screen, hits(client))
-        if (step === null) return
-        e.preventDefault()
-        control.current?.by(step, client)
+        if (e.detail === 0) onTap(targetAt({ x: e.clientX, y: e.clientY }), "mouse")
       }}
     >
       <g ref={groupRef}>{children}</g>

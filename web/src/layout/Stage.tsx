@@ -8,9 +8,9 @@ import { type Geometry, type Hit, type PreviewStore } from "../preview/previewSt
 import { usePreview } from "../preview/usePreview.ts"
 import { HubCaption, Marks } from "./Marks.tsx"
 import { dotMotion, motionOf, transitionOf, waveFor, type Motion, type MotionPreference, type Wave } from "./staging.ts"
-import { FixedSvg } from "./FixedSvg.tsx"
+import { FixedSvg, type FixedHandlers } from "./FixedSvg.tsx"
 import { DOT_SCALE, FOCUS_SCALE, locate, projection, RING_STROKE } from "./projection.ts"
-import { PanZoomSvg, type PointerHandlers, type ZoomInput } from "./PanZoomSvg.tsx"
+import { PanZoomSvg, type GestureHandlers, type ZoomInput } from "./PanZoomSvg.tsx"
 
 const SNAP_MIN_PX = 10
 const HYSTERESIS_PX = 3
@@ -139,10 +139,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
     dotsRef.current?.ownerSVGElement?.classList.toggle("targeting", hit !== null)
   }
 
-  const handlers: PointerHandlers = {
-    onDown: e => {
-      pointerType.current = e.pointerType
-    },
+  const hovering: Pick<GestureHandlers<Hit>, "onHover" | "onLeave"> = {
     onHover: e => {
       if (e.pointerType === "touch") return
       const hit = hitAt(e.clientX, e.clientY)
@@ -153,12 +150,22 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
       setHovered(null)
       store.leave()
     },
-    onTap: e => onTap(hitAt(e.clientX, e.clientY), pointerType.current),
+  }
+  const gestures: GestureHandlers<Hit> = {
+    ...hovering,
     onGesture: active => {
       if (active) setHovered(null)
       store.gesture(active)
     },
-    hits: client => hitAt(client.x, client.y) !== null,
+    targetAt: client => hitAt(client.x, client.y),
+    onTap,
+  }
+  const fixed: FixedHandlers = {
+    ...hovering,
+    onDown: e => {
+      pointerType.current = e.pointerType
+    },
+    onTap: e => onTap(hitAt(e.clientX, e.clientY), pointerType.current),
   }
 
   const content = (
@@ -196,13 +203,13 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
   switch (input) {
     case "panZoom":
       return (
-        <PanZoomSvg svgRef={svgRef} viewBox={viewBox} zoom={zoom} {...handlers}>
+        <PanZoomSvg svgRef={svgRef} viewBox={viewBox} zoom={zoom} {...gestures}>
           {content}
         </PanZoomSvg>
       )
     case "tap":
       return (
-        <FixedSvg svgRef={svgRef} viewBox={viewBox} {...handlers}>
+        <FixedSvg svgRef={svgRef} viewBox={viewBox} {...fixed}>
           {content}
         </FixedSvg>
       )
