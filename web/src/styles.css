@@ -70,6 +70,7 @@ a { color: var(--accent); }
   cursor: grab;
   touch-action: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .pan-zoom.targeting { cursor: pointer; }
