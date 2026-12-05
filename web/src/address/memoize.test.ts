@@ -42,3 +42,18 @@ test("a recent load that failed is retried", async () => {
   assert.equal(await load("a"), 2)
   assert.equal(await load("a"), 2)
 })
+
+test("a recent load dropped while pending and then failing leaves the newer load of its key in place", async () => {
+  const rejections: ((error: Error) => void)[] = []
+  let attempts = 0
+  const load = memoizeRecent(1)((key: string) => {
+    attempts++
+    return attempts === 1 ? new Promise<string>((_, reject) => rejections.push(reject)) : Promise.resolve(`${key} ${attempts}`)
+  })
+  const first = load("a")
+  await load("b")
+  const newer = load("a")
+  rejections[0]?.(new Error("offline"))
+  await assert.rejects(first)
+  assert.equal(load("a"), newer)
+})

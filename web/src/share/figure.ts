@@ -39,7 +39,7 @@ export async function figureLegend(view: View, votes: VoteIndex, figure: Figure)
   const drawn = sitting.deputies.map(deputy => deputy.id)
   const color = view.color.of
   const values = new Map(color.kind === "vote" ? [] : [[color.key, await figure.values(color)]])
-  const places = view.layout.form === "map" ? placesOf(holdersOn(vote?.reading.roster ?? null, figure.deputies.byConstituency), drawn, await figure.atlas()) : null
+  const places = view.layout.form === "map" ? placesOf(holdersOn(vote && vote.reading.roster, figure.deputies.byConstituency), drawn, await figure.atlas()) : null
   const colored = colorWith(view.color, source => valueReadingOf(source, { drawn, values, vote }))
   return (
     colored &&

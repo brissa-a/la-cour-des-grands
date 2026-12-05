@@ -134,3 +134,33 @@ test("a figure coloured by a number is described by its scale, its mean and the 
     ["25 à 83, 52,1 en moyenne, 1 non renseigné", "25 à 83, 52,1 en moyenne, 2 non renseignés"],
   )
 })
+
+test("a description of exactly 200 characters is kept whole, and one trimmed to exactly 200 too", () => {
+  const voted = (brief: string): SideLegend => ({ ...VOTED, cast: [value(287, brief)], unvoiced: null })
+  const short = textsOf("?vote=VTANR5L17V242", DATA, voted("x")).description
+  const exact = textsOf("?vote=VTANR5L17V242", DATA, voted("x".repeat(1 + DESCRIPTION_LIMIT - short.length))).description
+  assert.equal(exact.length, DESCRIPTION_LIMIT)
+  assert.match(exact, /Vote n° 242 en couleur/)
+  const plain = (brief: string): SideLegend => ({ kind: "values", values: [value(9, brief), value(1, "y".repeat(DESCRIPTION_LIMIT))], emptySeats: null })
+  const trimmed = textsOf("", DATA, plain("x")).description
+  const fitting = textsOf("", DATA, plain("x".repeat(1 + DESCRIPTION_LIMIT - trimmed.length))).description
+  assert.equal(fitting.length, DESCRIPTION_LIMIT)
+  assert.match(fitting, /^9 x+, … · /)
+})
+
+test("a vote everyone voted in is told by its cast counts alone", () => {
+  assert.equal(
+    textsOf("?vote=VTANR5L17V242", DATA, { ...VOTED, unvoiced: null }).description,
+    "Adopté · 287 pour, 120 contre, 0 abstention · Scrutin public ordinaire du 4 novembre 2024 · Vote n° 242 en couleur · Siège en hémicycle",
+  )
+})
+
+test("a vote colouring the figure loses the sentence naming it whenever its counts are trimmed or left out", () => {
+  const long = { ...VOTED, cast: [value(287, "p".repeat(60)), value(120, "c".repeat(60)), value(0, "abstention")] }
+  assert.equal(
+    textsOf("?vote=VTANR5L17V242", DATA, long).description,
+    `Adopté · 287 ${"p".repeat(60)}, … · Scrutin public ordinaire du 4 novembre 2024 · Siège en hémicycle`,
+  )
+  const roomless = { ...VOTED, cast: [value(287, "p".repeat(200))], unvoiced: null }
+  assert.equal(textsOf("?vote=VTANR5L17V242", DATA, roomless).description, "Adopté · Scrutin public ordinaire du 4 novembre 2024 · Siège en hémicycle")
+})

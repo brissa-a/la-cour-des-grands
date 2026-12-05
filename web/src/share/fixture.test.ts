@@ -47,7 +47,7 @@ export const FILES: Readonly<Record<string, string>> = {
   "catalog.json": JSON.stringify(CATALOG),
   "deputies/init.csv": `deputy_id,first_name,last_name,group,age,in_office,constituency,photo,civility,birth_date,department,department_number,constituency_number,mandate_periods
 PA720892,Mathilde,Panot,LFI-NFP,36,yes,94-10,,Mme,1989-04-15,Val-de-Marne,94,10,2024-07-01/
-PA720614,Marine,Le Pen,RN,58,yes,62-11,,Mme,1968-08-05,Pas-de-Calais,62,11,2024-07-01/
+PA720614,Marine,Le Pen,RN,58,yes,62-11,photos/PA720614.webp,Mme,1968-08-05,Pas-de-Calais,62,11,2024-07-01/
 PA796042,Frédéric,Boccaletti,RN,52,no,83-7,,M.,1974-03-11,Var,83,7,2024-07-08/2026-11-09
 PA796046,Isabelle,Delyon,NI,71,yes,83-7,,Mme,1955-02-01,Var,83,7,2026-11-10/
 PA1327,Nicolas,Forissier,DR,65,no,36-2,,M.,1961-02-17,Indre,36,2,2024-07-08/2025-11-12

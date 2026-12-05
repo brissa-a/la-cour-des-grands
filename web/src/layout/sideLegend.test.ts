@@ -25,6 +25,7 @@ import {
   rampMark,
   sideLegendOf,
   UNVOICED,
+  vacanciesOf,
   type LegendValue,
   type RampLegend,
   type SideLegend,
@@ -305,4 +306,10 @@ test("each value has a brief name for where room is short: a group its short nam
   assert.deepEqual(briefs({ for: 2, against: 1, abstain: 3, not_voting: 2, absent: 5 }), ["2 pour", "1 contre", "3 abstentions", "2 non-votants", "5 absents"])
   assert.deepEqual(briefs({ for: 1, against: 0, abstain: 1, not_voting: 1, absent: 1 }), ["1 pour", "0 contre", "1 abstention", "1 non-votant", "1 absent"])
   assert.deepEqual(briefs({ for: 120, against: 3, abstain: 0, not_voting: 1, absent: 2 }, "censure_motion"), ["120 pour", "1 non-votant", "5 absents ou contre"])
+})
+
+test("a map not loaded yet, or a layout without seats nor constituencies, draws no empty place", () => {
+  assert.deepEqual(vacanciesOf("map", { emptySeats: [1, 2], places: null }), { count: 0, of: "constituencies" })
+  for (const form of ["columns", "halfRings"] as const) assert.deepEqual(vacanciesOf(form, { emptySeats: [1, 2], places: null }), { count: 0, of: "seats" }, form)
+  assert.deepEqual(vacanciesOf("hemicycle", { emptySeats: [1, 2], places: null }), { count: 2, of: "seats" })
 })

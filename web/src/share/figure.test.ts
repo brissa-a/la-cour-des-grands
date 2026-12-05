@@ -77,3 +77,18 @@ test("the empty seats or constituencies counted are those the figure's layout dr
     assert.equal(legend.emptySeats?.count ?? 0, drawnVacancies(layOut(arranged, FRAME).marks).count, search)
   }
 })
+
+test("a view not on the map never reads the map, so a version without one still tells its figure", async () => {
+  const withoutMap = Object.fromEntries(Object.entries(FILES).filter(([path]) => path !== "constituencies/map.geojson"))
+  const data = await loadShareData(readerOf(withoutMap))
+  const legend = await figureLegend(viewOf("chart=deputies/init.csv:group&layout=halfRings"), data.votes, await data.figure())
+  assert.deepEqual(legend && legendEntries(legend).map(entry => entry.text), ["1 LFI-NFP", "1 LIOT", "1 RN"])
+})
+
+test("a vote colouring the map is told by its counts", async () => {
+  assert.deepEqual(await said("vote=VTANR5L17V242&layout=map"), ["2 pour", "1 contre", "1 abstention", "1 non-votant"])
+})
+
+test("the figure's deputies keep their photos as paths of the data version", () => {
+  assert.equal(FIGURE.deputies.people.get(deputyId("PA720614"))?.photo, "photos/PA720614.webp")
+})

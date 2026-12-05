@@ -78,14 +78,13 @@ function valueEntry({ count, brief }: LegendValue): Entry {
 // The largest entries are kept, in the legend's order; a vote colouring the figure is named by the title already.
 function fitted(entries: readonly Entry[], describe: (counts: string | null, whole: boolean) => string): string {
   if (entries.length === 0) return describe(null, true)
-  for (const whole of [true, false]) {
-    const text = describe(listed(entries), whole)
-    if (text.length <= DESCRIPTION_LIMIT) return text
-  }
+  const full = describe(listed(entries), true)
+  if (full.length <= DESCRIPTION_LIMIT) return full
   const largest = entries.toSorted((a, b) => b.count - a.count)
-  for (let kept = entries.length - 1; kept > 0; kept--) {
+  for (let kept = entries.length; kept > 0; kept--) {
     const shown = new Set(largest.slice(0, kept))
-    const text = describe(`${listed(entries.filter(entry => shown.has(entry)))}, …`, false)
+    const counts = listed(entries.filter(entry => shown.has(entry)))
+    const text = describe(kept < entries.length ? `${counts}, …` : counts, false)
     if (text.length <= DESCRIPTION_LIMIT) return text
   }
   return describe(null, false)
