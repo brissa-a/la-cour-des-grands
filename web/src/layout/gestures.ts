@@ -121,6 +121,10 @@ export function deadline<T>(state: GestureState<T>): Instant | null {
   return state.kind === "waiting" ? state.until : null
 }
 
+export function waitingTap<T>(state: GestureState<T>): Tap<T> | null {
+  return state.kind === "waiting" ? state.tap : null
+}
+
 export function pressing<T>(state: GestureState<T>): boolean {
   return tracked(state).length > 0
 }

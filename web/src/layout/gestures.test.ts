@@ -16,6 +16,7 @@ import {
   type PointerId,
   type PointerSample,
   type Tap,
+  waitingTap,
 } from "./gestures.ts"
 
 type Target = string | null
@@ -120,6 +121,17 @@ test("a second press near the first tap and in time takes its place: lifted, it 
   assert.equal(deadline(near.state), null)
   const doubled = run([up(2, 125, 133, 450, "PA2", true), tick(1000)], WAITING, near.state)
   assert.deepEqual(doubled.effects, [{ kind: "doubleTap", at: { x: 125, y: 133 }, pointer: "touch", target: "PA2", shift: true }])
+})
+
+test("a finger tap shows as waiting, with the deputy under the finger at the lift, from the lift until it goes off or a second press takes its place", () => {
+  const pressed = run([down(1, "touch", 10, 10, 0)])
+  assert.equal(waitingTap(pressed.state), null)
+  const lifted = run([up(1, 11, 12, 100, "PA1")], WAITING, pressed.state)
+  assert.deepEqual(waitingTap(lifted.state), tap({ x: 11, y: 12 }, "touch", "PA1"))
+  assert.deepEqual(waitingTap(run([tick(399)], WAITING, lifted.state).state), tap({ x: 11, y: 12 }, "touch", "PA1"))
+  assert.equal(waitingTap(run([tick(400)], WAITING, lifted.state).state), null)
+  assert.equal(waitingTap(run([down(2, "touch", 10, 10, 200)], WAITING, lifted.state).state), null)
+  assert.equal(waitingTap(run([down(1, "mouse", 10, 10, 0), up(1, 10, 10, 50, "PA1")]).state), null)
 })
 
 test("a second press too far from the first tap, too late or with a mouse sends the first tap at once, then counts on its own", () => {

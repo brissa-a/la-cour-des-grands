@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, type RefObject } from "react"
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import type { DeputyId, SeatedDeputy } from "../data/assembly.ts"
 import type { StageInput } from "../embed/chrome.ts"
 import type { Scene } from "../forms/form.ts"
@@ -47,6 +47,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
   const { radius, snap } = scene
   const dotsRef = useRef<SVGGElement>(null)
   const hovered = useRef<DeputyId | null>(null)
+  const [waiting, setWaiting] = useState<DeputyId | null>(null)
   const pointerType = useRef("mouse")
   const wave = useRef<Wave>({ places, at: -Infinity, still: NO_DEPUTIES })
   const lastScene = useRef(scene)
@@ -159,6 +160,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
     },
     targetAt: client => hitAt(client.x, client.y),
     onTap,
+    onWaiting: hit => setWaiting(hit?.id ?? null),
   }
   const fixed: FixedHandlers = {
     ...hovering,
@@ -195,7 +197,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
             />
           )
         })}
-        <Rings store={store} selected={selected} placedById={placedById} colorOf={colorOf} radius={radius} showPhotos={showPhotos} />
+        <Rings store={store} selected={selected} waiting={waiting} placedById={placedById} colorOf={colorOf} radius={radius} showPhotos={showPhotos} />
       </g>
     </>
   )
@@ -225,6 +227,7 @@ export function Stage({ svgRef, viewBox, deputies, scene, places, highlighted, s
 function Rings({
   store,
   selected,
+  waiting,
   placedById,
   colorOf,
   radius,
@@ -232,6 +235,7 @@ function Rings({
 }: {
   store: PreviewStore
   selected: DeputyId | null
+  waiting: DeputyId | null
   placedById: ReadonlyMap<DeputyId, Placed>
   colorOf: (id: DeputyId) => string
   radius: number
@@ -258,6 +262,7 @@ function Rings({
     <g className="rings">
       {selected && ring(selected, "selected")}
       {target && target !== selected && ring(target, "hovered")}
+      {waiting && waiting !== selected && waiting !== target && ring(waiting, "hovered")}
     </g>
   )
 }

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type PointerEvent, type ReactNode, 
 import { useConfig } from "../config/useConfig.ts"
 import type { Screen } from "../forms/form.ts"
 import type { Point } from "../preview/placement.ts"
-import { AT_REST, deadline, instant, pressing, readPointer, step, type GestureEffect, type GestureInput, type GestureSettings, type GestureState, type PointerKind } from "./gestures.ts"
+import { AT_REST, deadline, instant, pressing, readPointer, step, waitingTap, type GestureEffect, type GestureInput, type GestureSettings, type GestureState, type PointerKind } from "./gestures.ts"
 import { glideAt, glideEnds, readWheel, retarget, type Glide, type WheelKind } from "./wheelZoom.ts"
 import { placePopups } from "./placePopups.ts"
 import { carriedStyle, clamp, doubleTapZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
@@ -16,12 +16,14 @@ const GESTURES: GestureSettings = {
 }
 
 // `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a mouse double-click on it does not zoom.
+// `onWaiting` names what a finger tap waiting to go off was lifted on, null once it is gone.
 export type GestureHandlers<T> = {
   readonly onHover: (e: PointerEvent) => void
   readonly onLeave: () => void
   readonly onGesture: (active: boolean) => void
   readonly targetAt: (client: Point) => T | null
   readonly onTap: (target: T | null, pointer: PointerKind) => void
+  readonly onWaiting: (target: T | null) => void
 }
 
 // `slide` moves the zoomed view by as many screen pixels, past the edges of its room.
@@ -39,7 +41,7 @@ export type ZoomInput = {
 
 type Props<T> = GestureHandlers<T> & { viewBox: string; svgRef: RefObject<SVGSVGElement | null>; zoom: ZoomInput; children: ReactNode }
 
-export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, textScale, control, onZoomed }, children, onHover, onLeave, onGesture, targetAt, onTap }: Props<T>) {
+export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, textScale, control, onZoomed }, children, onHover, onLeave, onGesture, targetAt, onTap, onWaiting }: Props<T>) {
   const groupRef = useRef<SVGGElement>(null)
   const view = useRef<ZoomView>(WHOLE_VIEW)
   const shownZoomedIn = useRef(false)
@@ -47,8 +49,8 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
   const gesture = useRef<GestureState<T | null>>(AT_REST)
   const due = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const zoom = useConfig(config => config.zoom)
-  const latest = useRef({ onGesture, onZoomed, onTap, zoom, textScale, bounds: { screen, room } })
-  latest.current = { onGesture, onZoomed, onTap, zoom, textScale, bounds: { screen, room } }
+  const latest = useRef({ onGesture, onZoomed, onTap, onWaiting, zoom, textScale, bounds: { screen, room } })
+  latest.current = { onGesture, onZoomed, onTap, onWaiting, zoom, textScale, bounds: { screen, room } }
   const roomShown = useRef<ZoomRoom | null>(null)
 
   const toSvg = (client: Point): Point => {
@@ -265,6 +267,7 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
   }
 
   const run = (input: GestureInput<T | null>, event: PointerEvent | null) => {
+    const waited = waitingTap(gesture.current)
     const { state, effects } = step(gesture.current, input, GESTURES)
     gesture.current = state
     svgRef.current?.classList.toggle("dragging", pressing(state))
@@ -272,7 +275,20 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
     const until = deadline(state)
     if (until !== null) due.current = setTimeout(() => run({ kind: "tick", time: instant(performance.now()) }, null), until - performance.now())
     for (const effect of effects) perform(effect, event)
+    const waiting = waitingTap(state)
+    if (waiting !== waited) latest.current.onWaiting(waiting?.target ?? null)
   }
+  const running = useRef(run)
+  running.current = run
+
+  useEffect(() => {
+    const onDownAnywhere = (e: globalThis.PointerEvent) => {
+      if (e.target instanceof Node && svgRef.current?.contains(e.target)) return
+      running.current({ kind: "outside" }, null)
+    }
+    document.addEventListener("pointerdown", onDownAnywhere, { capture: true })
+    return () => document.removeEventListener("pointerdown", onDownAnywhere, { capture: true })
+  }, [])
 
   const onPointer = (e: PointerEvent<SVGSVGElement>) => {
     const input = readPointer(e, targetAt)
