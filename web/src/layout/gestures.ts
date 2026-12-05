@@ -40,15 +40,15 @@ const FINGERS: ReadonlyMap<string, FingerKind> = new Map([
 
 // A pointer the browser cannot name acts as a mouse: its taps never wait.
 // A mouse move with the main button up is `released`: its pointerup was lost, as when Ctrl+click opens the context menu on macOS.
-// `gliding` tells whether the figure still glides from a fling, which a press stops.
-export function readPointer<T>(event: PointerSample, targetAt: (client: Point) => T, gliding: boolean): GestureInput<T> | null {
+// `stoppedGlide` tells whether this press stopped the figure gliding from a fling.
+export function readPointer<T>(event: PointerSample, targetAt: (client: Point) => T, stoppedGlide: boolean): GestureInput<T> | null {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- brand constructor: the browser keeps a pointer's id for as long as it is down
   const id = event.pointerId as PointerId
   const at = { x: event.clientX, y: event.clientY }
   switch (event.type) {
     case "pointerdown":
       if (event.button !== MAIN_BUTTON) return null
-      return { kind: "down", id, pointer: FINGERS.get(event.pointerType) ?? "mouse", at, time: instant(event.timeStamp), stopsGlide: gliding }
+      return { kind: "down", id, pointer: FINGERS.get(event.pointerType) ?? "mouse", at, time: instant(event.timeStamp), stopsGlide: stoppedGlide }
     case "pointermove":
       return { kind: "move", id, at, time: instant(event.timeStamp), released: !FINGERS.has(event.pointerType) && event.buttons % 2 === 0 }
     case "pointerup":
@@ -117,11 +117,11 @@ export type GestureEffect<T> =
 export type Fling = { readonly kind: "fling"; readonly velocity: Point }
 export type PinchFling = { readonly kind: "pinchFling"; readonly around: Point; readonly rate: number }
 
-type Tracked<K extends PointerKind = PointerKind> = { readonly id: PointerId; readonly pointer: K; readonly start: Point; readonly at: Point }
+type Tracked<K extends PointerKind = PointerKind> = { readonly id: PointerId; readonly pointer: K; readonly start: Point; readonly since: Instant; readonly at: Point }
 type Pointers = readonly [Tracked, ...Tracked[]]
 type Opening = { readonly at: Point; readonly until: Instant }
 type Sample = { readonly time: Instant; readonly centre: Point; readonly spread: number }
-// The moves of the same pointers in the fling's window, the latest first.
+// The moves of the same pointers in the fling's window, the latest first; a single pointer's begin with its press.
 type Trail = readonly [Sample, ...Sample[]]
 // The pinch's fling when one of its fingers came up, thrown if the last one follows before `until`.
 type Lifted = { readonly until: Instant; readonly fling: PinchFling | null }
@@ -129,7 +129,7 @@ type Lifted = { readonly until: Instant; readonly fling: PinchFling | null }
 export type GestureState<T> =
   | { readonly kind: "idle"; readonly lastClick: Opening | null }
   | { readonly kind: "clicking"; readonly pointer: Tracked<"mouse">; readonly secondClick: boolean }
-  | { readonly kind: "touching"; readonly pointer: Tracked<FingerKind>; readonly downAt: Instant }
+  | { readonly kind: "touching"; readonly pointer: Tracked<FingerKind> }
   | { readonly kind: "waiting"; readonly tap: Tap<T> & { readonly pointer: FingerKind }; readonly until: Instant }
   | { readonly kind: "secondPress"; readonly pointer: Tracked<FingerKind>; readonly anchor: Point }
   | { readonly kind: "oneFingerZoom"; readonly pointer: Tracked<FingerKind>; readonly anchor: Point }
@@ -189,18 +189,18 @@ type Move = Extract<GestureInput<unknown>, { kind: "move" }>
 type Up<T> = Extract<GestureInput<T>, { kind: "up" }>
 
 function pressed<T>(state: GestureState<T>, down: Down, settings: GestureSettings): Step<T> {
-  const pointer = track(down.id, down.pointer, down.at)
+  const pointer = track(down)
   switch (state.kind) {
     case "idle":
       // As on Google Maps, a press that stops a glide is no tap.
       return still(down.stopsGlide ? { kind: "halting", pointer } : firstPress(down, state.lastClick, settings))
     case "waiting":
       if (down.pointer !== "mouse" && down.time < state.until && distance(down.at, state.tap.at) <= settings.finger.nearPx)
-        return still({ kind: "secondPress", pointer: track(down.id, down.pointer, down.at), anchor: down.at })
+        return still({ kind: "secondPress", pointer: track({ ...down, pointer: down.pointer }), anchor: down.at })
       return { state: firstPress(down, null, settings), effects: [state.tap] }
     case "touching": {
       const twoFingers = settings.finger.waits && down.pointer !== "mouse"
-      const twoFingerTap = twoFingers ? { at: middle(state.pointer.at, down.at), until: instant(state.downAt + settings.finger.waitMs) } : null
+      const twoFingerTap = twoFingers ? { at: middle(state.pointer.at, down.at), until: instant(state.pointer.since + settings.finger.waitMs) } : null
       return still({ kind: "several", pointers: [state.pointer, pointer], twoFingerTap })
     }
     case "clicking":
@@ -219,9 +219,9 @@ function pressed<T>(state: GestureState<T>, down: Down, settings: GestureSetting
 function firstPress<T>(down: Down, lastClick: Opening | null, settings: GestureSettings): GestureState<T> {
   if (down.pointer === "mouse") {
     const secondClick = lastClick !== null && down.time < lastClick.until && distance(down.at, lastClick.at) <= settings.mouse.nearPx
-    return { kind: "clicking", pointer: track(down.id, down.pointer, down.at), secondClick }
+    return { kind: "clicking", pointer: track({ ...down, pointer: down.pointer }), secondClick }
   }
-  return { kind: "touching", pointer: track(down.id, down.pointer, down.at), downAt: down.time }
+  return { kind: "touching", pointer: track({ ...down, pointer: down.pointer }) }
 }
 
 function moved<T>(state: GestureState<T>, move: Move, settings: GestureSettings): Step<T> {
@@ -248,12 +248,12 @@ function moved<T>(state: GestureState<T>, move: Move, settings: GestureSettings)
     case "several": {
       const pointers = withMove(state.pointers, move)
       if (!pointers) return { state, effects: [HOVER] }
-      return pointers.some(p => leftSlop(p, settings)) ? startMoving(state.pointers, pointers, move.time) : still({ ...state, pointers })
+      return pointers.some(p => leftSlop(p, settings)) ? startMoving(state.pointers, pointers, move.time, settings) : still({ ...state, pointers })
     }
     case "moving": {
       const pointers = withMove(state.pointers, move)
       if (!pointers) return { state, effects: [HOVER] }
-      const trail = followed(state.trail, sampled(pointers, move.time), settings.fling?.windowMs ?? 0)
+      const trail = followed(state.trail, sampled(pointers, move.time), settings)
       return { state: { ...state, pointers, trail }, effects: [panned(state.pointers, pointers)] }
     }
   }
@@ -262,7 +262,7 @@ function moved<T>(state: GestureState<T>, move: Move, settings: GestureSettings)
 function pressMoved<T>(state: Extract<GestureState<T>, { kind: "clicking" | "touching" | "halting" }>, move: Move, settings: GestureSettings): Step<T> {
   if (state.pointer.id !== move.id) return { state, effects: [HOVER] }
   const moved = pointerMoved(state, move.at)
-  return leftSlop(moved.pointer, settings) ? startMoving([state.pointer], [moved.pointer], move.time) : still(moved)
+  return leftSlop(moved.pointer, settings) ? startMoving([state.pointer], [moved.pointer], move.time, settings) : still(moved)
 }
 
 function pointerMoved<S extends { readonly pointer: Tracked }>(state: S, at: Point): S {
@@ -306,7 +306,7 @@ function lifted<T>(state: GestureState<T>, up: Up<T>, settings: GestureSettings)
       if (left === "untracked") return still(state)
       const { fling } = settings
       if (left) {
-        const lifted = fling && { until: instant(up.time + fling.windowMs), fling: pinchFling(state.trail, up.time, fling) }
+        const lifted = fling && { until: instant(up.time + fling.windowMs), fling: stood(state.trail, up.time, fling) ? null : pinchFling(state.trail, fling) }
         return still({ ...moving(left, up.time), lifted })
       }
       return { state: AT_REST, effects: fling ? [END, ...flung(state, up.time, fling)] : [END] }
@@ -347,8 +347,8 @@ function still<T>(state: GestureState<T>): Step<T> {
   return { state, effects: [] }
 }
 
-function track<K extends PointerKind>(id: PointerId, pointer: K, at: Point): Tracked<K> {
-  return { id, pointer, start: at, at }
+function track<K extends PointerKind>({ id, pointer, at, time }: { readonly id: PointerId; readonly pointer: K; readonly at: Point; readonly time: Instant }): Tracked<K> {
+  return { id, pointer, start: at, since: time, at }
 }
 
 function leftSlop(pointer: Tracked, settings: GestureSettings): boolean {
@@ -356,8 +356,11 @@ function leftSlop(pointer: Tracked, settings: GestureSettings): boolean {
   return distance(pointer.at, pointer.start) >= slop
 }
 
-function startMoving<T>(before: Pointers, after: Pointers, time: Instant): Step<T> {
-  return { state: moving(after, time), effects: [START, panned(before, after)] }
+function startMoving<T>(before: Pointers, after: Pointers, time: Instant, settings: GestureSettings): Step<T> {
+  const begun = moving(after, time)
+  const [first, ...others] = before
+  const trail = others.length > 0 ? begun.trail : followed([{ time: first.since, centre: first.start, spread: 0 }], begun.trail[0], settings)
+  return { state: { ...begun, trail }, effects: [START, panned(before, after)] }
 }
 
 type Moving = Extract<GestureState<never>, { kind: "moving" }>
@@ -370,26 +373,33 @@ function sampled(pointers: Pointers, time: Instant): Sample {
   return { time, centre: centre(pointers), spread: spread(pointers) }
 }
 
-function followed(trail: Trail, next: Sample, windowMs: number): Trail {
+function followed(trail: Trail, next: Sample, settings: GestureSettings): Trail {
+  const windowMs = settings.fling?.windowMs ?? 0
   return [next, ...trail.filter(sample => sample.time >= next.time - windowMs)]
 }
 
+// After a pinch's first lift, the trail starts again at that lift: the last finger must follow it, or move, within `stillMs`.
 function flung(state: Moving, time: Instant, settings: FlingSettings): readonly GestureEffect<never>[] {
-  const { lifted } = state
-  const fling = lifted && time <= lifted.until ? lifted.fling : panFling(state.trail, time, settings)
+  const { lifted, trail } = state
+  if (stood(trail, time, settings)) return []
+  const fling = lifted && time <= lifted.until ? lifted.fling : panFling(trail, settings)
   return fling ? [fling] : []
 }
 
-// The oldest and the latest sample, unless the pointers stood still before `time` or moved at a single instant.
-function recent(trail: Trail, time: Instant, settings: FlingSettings): { readonly first: Sample; readonly last: Sample; readonly span: number } | null {
+function stood(trail: Trail, time: Instant, settings: FlingSettings): boolean {
+  return time - trail[0].time > settings.stillMs
+}
+
+// The oldest and the latest sample, unless the pointers moved at a single instant.
+function recent(trail: Trail): { readonly first: Sample; readonly last: Sample; readonly span: number } | null {
   const [last] = trail
   const first = trail.at(-1) ?? last
   const span = last.time - first.time
-  return span > 0 && time - last.time <= settings.stillMs ? { first, last, span } : null
+  return span > 0 ? { first, last, span } : null
 }
 
-function panFling(trail: Trail, time: Instant, settings: FlingSettings): Fling | null {
-  const moves = recent(trail, time, settings)
+function panFling(trail: Trail, settings: FlingSettings): Fling | null {
+  const moves = recent(trail)
   if (!moves) return null
   const { first, last, span } = moves
   const velocity = { x: (last.centre.x - first.centre.x) / span, y: (last.centre.y - first.centre.y) / span }
@@ -399,8 +409,8 @@ function panFling(trail: Trail, time: Instant, settings: FlingSettings): Fling |
   return { kind: "fling", velocity: { x: velocity.x * kept, y: velocity.y * kept } }
 }
 
-function pinchFling(trail: Trail, time: Instant, settings: FlingSettings): PinchFling | null {
-  const moves = recent(trail, time, settings)
+function pinchFling(trail: Trail, settings: FlingSettings): PinchFling | null {
+  const moves = recent(trail)
   if (!moves || moves.first.spread <= 0 || moves.last.spread <= 0) return null
   const { first, last, span } = moves
   const rate = Math.log(last.spread / first.spread) / span

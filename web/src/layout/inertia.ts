@@ -22,30 +22,33 @@ export function withinRoom(velocity: number, halfLifeMs: number, room: Room): nu
 export const PAN_STOP = 0.02
 export const ZOOM_STOP = 0.0001
 
-export type PanCoast = { readonly velocity: Point; readonly halfLifeMs: number; readonly start: number }
-export type ZoomCoast = { readonly rate: number; readonly halfLifeMs: number; readonly start: number }
+// `pxPerUnit` screen pixels make one unit of the figure.
+export type PanCoast = { readonly velocity: Point; readonly halfLifeMs: number; readonly pxPerUnit: number }
+export type ZoomCoast = { readonly rate: number; readonly halfLifeMs: number }
 
-export type PanCoasting = { readonly offset: Point; readonly done: boolean }
-export type ZoomCoasting = { readonly offset: number; readonly done: boolean }
+// A glide's move between two instants, in milliseconds since it started, and whether it has stopped by the later one.
+export type PanCoasting = { readonly by: Point; readonly done: boolean }
+export type ZoomCoasting = { readonly factor: number; readonly done: boolean }
 
-// Null when the room left would hold it below its stopping speed from the start.
-export function panCoast(velocity: Point, room: { readonly x: Room; readonly y: Room }, halfLifeMs: number, start: number): PanCoast | null {
+// Null when the figure is not laid out, or when the room left would hold the glide below its stopping speed from the start.
+export function panCoast(velocity: Point, room: { readonly x: Room; readonly y: Room }, halfLifeMs: number, pxPerUnit: number): PanCoast | null {
   const kept = { x: withinRoom(velocity.x, halfLifeMs, room.x), y: withinRoom(velocity.y, halfLifeMs, room.y) }
-  return Math.hypot(kept.x, kept.y) < PAN_STOP ? null : { velocity: kept, halfLifeMs, start }
+  return pxPerUnit > 0 && Math.hypot(kept.x, kept.y) >= PAN_STOP ? { velocity: kept, halfLifeMs, pxPerUnit } : null
 }
 
-export function panCoastAt({ velocity, halfLifeMs, start }: PanCoast, now: number): PanCoasting {
-  const x = coasting(velocity.x, now - start, halfLifeMs)
-  const y = coasting(velocity.y, now - start, halfLifeMs)
-  return { offset: { x: x.offset, y: y.offset }, done: Math.hypot(x.speed, y.speed) < PAN_STOP }
+export function panCoastBetween({ velocity, halfLifeMs, pxPerUnit }: PanCoast, from: number, to: number): PanCoasting {
+  const x = coasting(velocity.x, to, halfLifeMs)
+  const y = coasting(velocity.y, to, halfLifeMs)
+  const by = { x: (x.offset - coasting(velocity.x, from, halfLifeMs).offset) / pxPerUnit, y: (y.offset - coasting(velocity.y, from, halfLifeMs).offset) / pxPerUnit }
+  return { by, done: Math.hypot(x.speed, y.speed) < PAN_STOP }
 }
 
-export function zoomCoast(rate: number, room: Room, halfLifeMs: number, start: number): ZoomCoast | null {
+export function zoomCoast(rate: number, room: Room, halfLifeMs: number): ZoomCoast | null {
   const kept = withinRoom(rate, halfLifeMs, room)
-  return Math.abs(kept) < ZOOM_STOP ? null : { rate: kept, halfLifeMs, start }
+  return Math.abs(kept) < ZOOM_STOP ? null : { rate: kept, halfLifeMs }
 }
 
-export function zoomCoastAt({ rate, halfLifeMs, start }: ZoomCoast, now: number): ZoomCoasting {
-  const { offset, speed } = coasting(rate, now - start, halfLifeMs)
-  return { offset, done: Math.abs(speed) < ZOOM_STOP }
+export function zoomCoastBetween({ rate, halfLifeMs }: ZoomCoast, from: number, to: number): ZoomCoasting {
+  const { offset, speed } = coasting(rate, to, halfLifeMs)
+  return { factor: Math.exp(offset - coasting(rate, from, halfLifeMs).offset), done: Math.abs(speed) < ZOOM_STOP }
 }

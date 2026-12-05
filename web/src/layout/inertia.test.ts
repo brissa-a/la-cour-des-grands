@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { coasting, PAN_STOP, panCoast, panCoastAt, withinRoom, ZOOM_STOP, zoomCoast, zoomCoastAt } from "./inertia.ts"
+import { coasting, PAN_STOP, panCoast, panCoastBetween, withinRoom, ZOOM_STOP, zoomCoast, zoomCoastBetween } from "./inertia.ts"
 
 const OPEN = { below: Infinity, above: Infinity }
 const CONSTANT = 80 / Math.LN2
@@ -31,53 +31,56 @@ test("a glide whose course would run past the bound ahead is slowed to end on it
   assert.equal(withinRoom(1, 80, { below: 1000, above: 0 }), 0)
 })
 
-test("a drag's glide runs on each axis in the room left on it, and stops once slower than its stopping speed", () => {
-  const launched = panCoast({ x: 0.6, y: -0.8 }, { x: OPEN, y: OPEN }, 80, 1000)
-  assert.deepEqual(launched, { velocity: { x: 0.6, y: -0.8 }, halfLifeMs: 80, start: 1000 })
-  const start = panCoastAt(launched, 1000)
-  close(start.offset.x, 0)
-  close(start.offset.y, 0)
-  assert.equal(start.done, false)
-  const halfway = panCoastAt(launched, 1080)
-  close(halfway.offset.x, 0.3 * CONSTANT)
-  close(halfway.offset.y, -0.4 * CONSTANT)
-  const stopsAt = 1000 + 80 * Math.log2(1 / PAN_STOP)
-  assert.equal(panCoastAt(launched, stopsAt - 0.5).done, false)
-  assert.equal(panCoastAt(launched, stopsAt + 0.5).done, true)
-  const atStop = panCoast({ x: 0, y: 2 * PAN_STOP }, { x: OPEN, y: OPEN }, 80, 0)
+test("a drag's glide moves the figure, in its units, by its course between two instants on each axis, and stops once slower than its stopping speed", () => {
+  const launched = panCoast({ x: 0.6, y: -0.8 }, { x: OPEN, y: OPEN }, 80, 2)
+  assert.deepEqual(launched, { velocity: { x: 0.6, y: -0.8 }, halfLifeMs: 80, pxPerUnit: 2 })
+  const start = panCoastBetween(launched, 0, 0)
+  assert.deepEqual([start.by.x, start.by.y, start.done], [0, 0, false])
+  const first = panCoastBetween(launched, 0, 80)
+  close(first.by.x, (0.3 * CONSTANT) / 2)
+  close(first.by.y, (-0.4 * CONSTANT) / 2)
+  const second = panCoastBetween(launched, 80, 160)
+  close(second.by.x, (0.15 * CONSTANT) / 2)
+  close(second.by.y, (-0.2 * CONSTANT) / 2)
+  const stopsAt = 80 * Math.log2(1 / PAN_STOP)
+  assert.equal(panCoastBetween(launched, 0, stopsAt - 0.5).done, false)
+  assert.equal(panCoastBetween(launched, 0, stopsAt + 0.5).done, true)
+  const atStop = panCoast({ x: 0, y: 2 * PAN_STOP }, { x: OPEN, y: OPEN }, 80, 1)
   assert.ok(atStop)
-  assert.equal(panCoastAt(atStop, 80).done, false)
-  const kept = panCoast({ x: 1, y: 1 }, { x: { below: 0, above: CONSTANT / 2 }, y: OPEN }, 80, 0)
+  assert.equal(panCoastBetween(atStop, 0, 80).done, false)
+  const kept = panCoast({ x: 1, y: 1 }, { x: { below: 0, above: CONSTANT / 2 }, y: OPEN }, 80, 1)
   assert.ok(kept)
   close(kept.velocity.x, 0.5)
   assert.equal(kept.velocity.y, 1)
 })
 
-test("a drag's glide with no room to go, or too slow to show, does not start", () => {
+test("a drag's glide with no room to go, too slow to show, or on a figure not laid out, does not start", () => {
   const none = { below: 0, above: 0 }
-  assert.equal(panCoast({ x: 3, y: -3 }, { x: none, y: none }, 80, 0), null)
-  assert.equal(panCoast({ x: PAN_STOP * 0.6, y: PAN_STOP * 0.79 }, { x: OPEN, y: OPEN }, 80, 0), null)
-  assert.notEqual(panCoast({ x: PAN_STOP * 0.6, y: PAN_STOP * 0.81 }, { x: OPEN, y: OPEN }, 80, 0), null)
-  assert.notEqual(panCoast({ x: PAN_STOP, y: 0 }, { x: OPEN, y: OPEN }, 80, 0), null)
+  assert.equal(panCoast({ x: 3, y: -3 }, { x: none, y: none }, 80, 1), null)
+  assert.equal(panCoast({ x: PAN_STOP * 0.6, y: PAN_STOP * 0.79 }, { x: OPEN, y: OPEN }, 80, 1), null)
+  assert.notEqual(panCoast({ x: PAN_STOP * 0.6, y: PAN_STOP * 0.81 }, { x: OPEN, y: OPEN }, 80, 1), null)
+  assert.notEqual(panCoast({ x: PAN_STOP, y: 0 }, { x: OPEN, y: OPEN }, 80, 1), null)
+  assert.equal(panCoast({ x: 3, y: -3 }, { x: OPEN, y: OPEN }, 80, 0), null)
 })
 
-test("a pinch's glide prolongs the zoom in the scale left, and stops once slower than its stopping rate", () => {
-  const launched = zoomCoast(-0.002, { below: 10, above: 0 }, 40, 500)
-  assert.deepEqual(launched, { rate: -0.002, halfLifeMs: 40, start: 500 })
-  close(zoomCoastAt(launched, 540).offset, (-0.001 * 40) / Math.LN2)
-  const stopsAt = 500 + 40 * Math.log2(0.002 / ZOOM_STOP)
-  assert.equal(zoomCoastAt(launched, stopsAt - 0.5).done, false)
-  assert.equal(zoomCoastAt(launched, stopsAt + 0.5).done, true)
-  const atStop = zoomCoast(2 * ZOOM_STOP, OPEN, 40, 0)
+test("a pinch's glide scales by its course between two instants in the scale left, and stops once slower than its stopping rate", () => {
+  const launched = zoomCoast(-0.002, { below: 10, above: 0 }, 40)
+  assert.deepEqual(launched, { rate: -0.002, halfLifeMs: 40 })
+  close(zoomCoastBetween(launched, 0, 40).factor, Math.exp((-0.001 * 40) / Math.LN2))
+  close(zoomCoastBetween(launched, 40, 80).factor, Math.exp((-0.0005 * 40) / Math.LN2))
+  const stopsAt = 40 * Math.log2(0.002 / ZOOM_STOP)
+  assert.equal(zoomCoastBetween(launched, 0, stopsAt - 0.5).done, false)
+  assert.equal(zoomCoastBetween(launched, 0, stopsAt + 0.5).done, true)
+  const atStop = zoomCoast(2 * ZOOM_STOP, OPEN, 40)
   assert.ok(atStop)
-  assert.equal(zoomCoastAt(atStop, 40).done, false)
-  const kept = zoomCoast(0.002, { below: 0, above: 0.01 }, 40, 0)
+  assert.equal(zoomCoastBetween(atStop, 0, 40).done, false)
+  const kept = zoomCoast(0.002, { below: 0, above: 0.01 }, 40)
   assert.ok(kept)
   close(kept.rate, (0.01 * Math.LN2) / 40)
 })
 
 test("a pinch's glide at the end of the scale, or too slow to show, does not start", () => {
-  assert.equal(zoomCoast(0.002, { below: 10, above: 0 }, 40, 0), null)
-  assert.equal(zoomCoast(-ZOOM_STOP * 0.99, OPEN, 40, 0), null)
-  assert.notEqual(zoomCoast(-ZOOM_STOP, OPEN, 40, 0), null)
+  assert.equal(zoomCoast(0.002, { below: 10, above: 0 }, 40), null)
+  assert.equal(zoomCoast(-ZOOM_STOP * 0.99, OPEN, 40), null)
+  assert.notEqual(zoomCoast(-ZOOM_STOP, OPEN, 40), null)
 })

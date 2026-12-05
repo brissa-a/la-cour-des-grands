@@ -344,11 +344,11 @@ export function impossible(id: PointerId, time: Instant, fingerTap: Tap<Target> 
   // @ts-expect-error a lift always says what is under the pointer
   const blindLift: GestureInput<Target> = { kind: "up", id, at, time, shift: false }
   // @ts-expect-error the second press of a double tap keeps its anchor
-  const loose: GestureState<Target> = { kind: "secondPress", pointer: { id, pointer: "touch", start: at, at } }
+  const loose: GestureState<Target> = { kind: "secondPress", pointer: { id, pointer: "touch", start: at, since: time, at } }
   // @ts-expect-error a one-finger zoom keeps its anchor
-  const adrift: GestureState<Target> = { kind: "oneFingerZoom", pointer: { id, pointer: "touch", start: at, at } }
+  const adrift: GestureState<Target> = { kind: "oneFingerZoom", pointer: { id, pointer: "touch", start: at, since: time, at } }
   // @ts-expect-error a mouse press is no finger's
-  const fingerClick: GestureState<Target> = { kind: "clicking", pointer: { id, pointer: "touch", start: at, at }, secondClick: false }
+  const fingerClick: GestureState<Target> = { kind: "clicking", pointer: { id, pointer: "touch", start: at, since: time, at }, secondClick: false }
   // @ts-expect-error a gesture under way holds a pointer at least
   const empty: GestureState<Target> = { kind: "moving", pointers: [], trail: [{ time, centre: at, spread: 0 }], lifted: null }
   // @ts-expect-error a time is read from the clock, not any number
@@ -381,12 +381,20 @@ test("a drag slower than 0.3 px per ms is let go where it stands", () => {
   assert.deepEqual(lastEffect(slow(39)), END)
 })
 
-test("a drag moved at a single instant has no speed to throw", () => {
-  assert.deepEqual(lastEffect([down(1, "touch", 0, 0, 0), moveAt(1, 0, 10, 10), moveAt(1, 0, 90, 10), up(1, 0, 90, 20)]), END)
+test("a drag pressed and moved at a single instant has no speed to throw", () => {
+  assert.deepEqual(lastEffect([down(1, "touch", 0, 0, 10), moveAt(1, 0, 10, 10), moveAt(1, 0, 90, 10), up(1, 0, 90, 20)]), END)
+})
+
+test("a flick of a single move is measured from its press, when pressed within the last 100 ms", () => {
+  for (const press of [down(1, "touch", 0, 0, 0), down(1, "mouse", 0, 0, 0), stopping(1, "touch", 0, 0, 0)]) {
+    assert.deepEqual(lastEffect([press, moveAt(1, 0, 60, 20), up(1, 0, 60, 24)]), fling(0, 3), press.kind)
+  }
+  assert.deepEqual(lastEffect([down(1, "touch", 0, 0, 0), moveAt(1, 0, 60, 100), up(1, 0, 60, 104)]), fling(0, 0.6))
+  assert.deepEqual(lastEffect([down(1, "touch", 0, 0, 0), moveAt(1, 0, 60, 101), up(1, 0, 60, 105)]), END)
 })
 
 test("a fling faster than 4 px per ms is thrown at 4, in its own direction", () => {
-  const thrown = lastEffect([down(1, "touch", 0, 0, 0), moveAt(1, 0, 10, 10), moveAt(1, 60, 90, 20), up(1, 60, 90, 25)])
+  const thrown = lastEffect([down(1, "touch", 0, 0, 0), moveAt(1, 0, 10, 10), moveAt(1, 60, 80, 20), up(1, 60, 80, 25)])
   assert.equal(thrown?.kind, "fling")
   assert.ok(Math.abs(thrown.velocity.x - 2.4) < 1e-12 && Math.abs(thrown.velocity.y - 3.2) < 1e-12, JSON.stringify(thrown))
 })
@@ -412,6 +420,18 @@ test("a pinch exactly at the slowest rate still prolongs the zoom", () => {
   const rate = Math.log(121 / 110) / 100
   const settings = { ...WAITING, fling: { ...(WAITING.fling ?? assert.fail("inertia on")), minRate: rate } }
   assert.deepEqual(lastEffect([...pinch(121), up(1, 0, 0, 120), up(2, 121, 0, 130)], settings), { kind: "pinchFling", around: { x: 60.5, y: 0 }, rate })
+})
+
+test("a pinch whose last finger rests more than 50 ms after the first one came up is let go where it stands", () => {
+  const thrown = { kind: "pinchFling", around: { x: 60.5, y: 0 }, rate: Math.log(121 / 110) / 100 }
+  assert.deepEqual(lastEffect([...pinch(121), up(1, 0, 0, 120), up(2, 121, 0, 170)]), thrown)
+  assert.deepEqual(lastEffect([...pinch(121), up(1, 0, 0, 120), up(2, 121, 0, 171)]), END)
+  assert.deepEqual(lastEffect([...pinch(121), up(1, 0, 0, 120), moveAt(2, 122, 0, 160), up(2, 122, 0, 210)]), thrown)
+})
+
+test("a pinch shorter than 100 ms is measured from where its fingers left their slop, not from their press", () => {
+  const short = [down(1, "touch", 0, 0, 0), down(2, "touch", 100, 0, 0), moveAt(2, 110, 0, 10), moveAt(2, 121, 0, 40), up(1, 0, 0, 45), up(2, 121, 0, 50)]
+  assert.deepEqual(lastEffect(short), { kind: "pinchFling", around: { x: 60.5, y: 0 }, rate: Math.log(121 / 110) / 30 })
 })
 
 test("a quick pinch prolongs the zoom at 0.004 per ms at most, either way", () => {
