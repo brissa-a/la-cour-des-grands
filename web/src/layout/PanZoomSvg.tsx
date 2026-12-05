@@ -8,11 +8,12 @@ import { placePopups } from "./placePopups.ts"
 import { carriedStyle, clamp, doubleTapZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
 
 const WHEEL_END_MS = 150
-// Until fingers wait, a finger taps at once like a mouse. 500 ms is the default double-click time of macOS and Windows.
+// As on Google Maps, a finger tap waits 300 ms for a second one, 40 px away at most, and a held double tap doubles the scale every 128 px;
+// the finger's slop is Android's. 500 ms is the default double-click time of macOS and Windows.
 const GESTURES: GestureSettings = {
-  slopPx: { mouse: 4, finger: 4 },
+  slopPx: { mouse: 4, finger: 8 },
   mouse: { doubleClickMs: 500, nearPx: 4 },
-  finger: { waits: false, waitMs: 300, nearPx: 40, pxPerDoubling: 128 },
+  finger: { waits: true, waitMs: 300, nearPx: 40, pxPerDoubling: 128 },
 }
 
 // `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a mouse double-click on it does not zoom.
