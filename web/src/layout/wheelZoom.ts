@@ -1,6 +1,6 @@
 import type { Config } from "../config/config.ts"
 
-export type ZoomOptions = Config["zoom"]
+export type ZoomOptions = Pick<Config["zoom"], "scrollRate" | "pinchRate" | "wheelStepPercent">
 
 export type WheelSample = {
   readonly deltaMode: number

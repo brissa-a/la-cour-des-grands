@@ -47,6 +47,18 @@ const SCHEMA = {
       200,
       "Durée, en millisecondes, du mouvement qui amène le zoom à sa cible après un cran de molette. Un nouveau cran prolonge le mouvement sans le freiner. À 0, le zoom saute directement à sa cible.",
     ),
+    tapWaitMs: integer(
+      0,
+      1000,
+      300,
+      "Attente, en millisecondes, entre le lever du doigt et l'effet d'une touche sur la figure (carte, fiche ou fermeture), le temps de voir si une seconde touche suit : deux touches rapides zooment, deux doigts posés et levés dans ce délai dézooment. 300 comme Google Maps. À 0, la touche agit aussitôt et ces deux gestes ne marchent plus. La souris n'attend jamais.",
+    ),
+    oneFingerPxPerDoubling: integer(
+      10,
+      1000,
+      128,
+      "Glissé vertical, en pixels, qui double le zoom quand le doigt reste posé à la seconde de deux touches rapides : vers le bas il zoome, vers le haut il dézoome. 128 comme Google Maps.",
+    ),
   },
   address: {
     boundaryMeters: integer(

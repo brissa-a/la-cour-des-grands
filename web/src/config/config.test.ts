@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { test } from "node:test"
-import { createConfigStore } from "./config.ts"
+import { mock, test } from "node:test"
+import { createConfigStore, keyHelp, type Config } from "./config.ts"
 
 function memoryStorage(initial: string | null = null) {
   let value = initial
@@ -95,5 +95,128 @@ test("a config that cannot be stored still applies and says so", () => {
     const store = createConfigStore(storage)
     assert.deepEqual(store.save('{ "preview": { "holdMs": 300 } }'), { ok: true, config: store.get(), persisted: false })
     assert.equal(store.get().preview.holdMs, 300)
+  }
+})
+
+function keyedStorage(entries: Record<string, string> = {}) {
+  const items = new Map(Object.entries(entries))
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      items.set(key, value)
+    },
+    removeItem: (key: string) => {
+      items.delete(key)
+    },
+    items,
+  }
+}
+
+function optionPaths(config: Config): string[][] {
+  return Object.entries(config).flatMap(([group, options]) => Object.keys(options).map(option => [group, option]))
+}
+
+test("the settings live under the key earlier visits saved them to", () => {
+  const storage = keyedStorage({ "lcdg:config": '{ "preview": { "holdMs": 300 } }' })
+  const store = createConfigStore(storage)
+  assert.equal(store.get().preview.holdMs, 300)
+  store.save('{ "zoom": { "tapWaitMs": 250 } }')
+  assert.deepEqual([...storage.items.keys()], ["lcdg:config"])
+  assert.equal(createConfigStore(storage).get().zoom.tapWaitMs, 250)
+})
+
+test("every option explains in the settings panel what it does, with its range and its default", () => {
+  const config = createConfigStore(null).get()
+  const paths = optionPaths(config)
+  assert.ok(paths.length > 0)
+  for (const [group = "", option = ""] of paths) {
+    const help = keyHelp([group, option])
+    assert.equal(help.kind, "option", `${group}.${option}`)
+    assert.ok(help.description.length > 40, `${group}.${option} needs an explanation`)
+    assert.match(help.expected, /entre/)
+    assert.deepEqual(help.fallback, Reflect.get(Reflect.get(config, group), option))
+  }
+})
+
+test("the settings panel names a group, and has no help for keys outside the options", () => {
+  assert.deepEqual(keyHelp(["zoom"]), { kind: "group" })
+  assert.deepEqual(keyHelp(["zoom", "speed"]), { kind: "unknown" })
+  assert.deepEqual(keyHelp(["preview", "holdMs", "more"]), { kind: "unknown" })
+})
+
+test("the distance under which an address is checked in the electoral list can be set", () => {
+  const store = createConfigStore(null)
+  assert.equal(store.save('{ "address": { "boundaryMeters": 0 } }').ok, true)
+  assert.equal(store.get().address.boundaryMeters, 0)
+})
+
+test("a finger tap waits from nothing up to a second, and a held double tap doubles the zoom every 10 px at least", () => {
+  const store = createConfigStore(null)
+  assert.equal(store.save('{ "zoom": { "tapWaitMs": 0, "oneFingerPxPerDoubling": 10 } }').ok, true)
+  assert.equal(store.save('{ "zoom": { "tapWaitMs": 1000, "oneFingerPxPerDoubling": 1000 } }').ok, true)
+  const wrong = store.save('{ "zoom": { "tapWaitMs": 1001, "oneFingerPxPerDoubling": 9 } }')
+  assert.deepEqual(wrong.ok ? [] : wrong.errors, ["zoom.tapWaitMs doit être un entier entre 0 et 1000", "zoom.oneFingerPxPerDoubling doit être un entier entre 10 et 1000"])
+  assert.deepEqual([store.get().zoom.tapWaitMs, store.get().zoom.oneFingerPxPerDoubling], [1000, 1000])
+})
+
+test("the panel's text is the current config, as JSON to edit", () => {
+  const store = createConfigStore(null)
+  store.save('{ "preview": { "holdMs": 300 } }')
+  assert.deepEqual(JSON.parse(store.text()), store.get())
+})
+
+test("a listener that unsubscribed hears of no further change", () => {
+  const store = createConfigStore(null)
+  let heard = 0
+  const unsubscribe = store.subscribe(() => heard++)
+  store.save('{ "preview": { "holdMs": 300 } }')
+  unsubscribe()
+  store.save('{ "preview": { "holdMs": 400 } }')
+  assert.equal(heard, 1)
+})
+
+test("reset says whether the saved config could be forgotten, and reports why not", () => {
+  const denied = new DOMException("denied", "SecurityError")
+  const stuck = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {
+      throw denied
+    },
+  }
+  const warn = mock.method(console, "warn", () => {})
+  try {
+    assert.deepEqual(createConfigStore(keyedStorage()).reset(), { persisted: true })
+    assert.deepEqual(createConfigStore(null).reset(), { persisted: true })
+    assert.deepEqual(createConfigStore(stuck).reset(), { persisted: false })
+    assert.deepEqual(
+      warn.mock.calls.map(call => call.arguments),
+      [["lcdg:config not saved", denied]],
+    )
+  } finally {
+    warn.mock.restore()
+  }
+})
+
+test("a storage that cannot be read gives the defaults, and only a corrupt saved config is reported, with each of its errors", () => {
+  const warn = mock.method(console, "warn", () => {})
+  try {
+    const unreadable = {
+      getItem: () => {
+        throw new DOMException("denied", "SecurityError")
+      },
+      setItem: () => {},
+      removeItem: () => {},
+    }
+    assert.equal(createConfigStore(unreadable).get().preview.holdMs, 200)
+    assert.equal(createConfigStore(keyedStorage()).get().preview.holdMs, 200)
+    assert.equal(warn.mock.callCount(), 0)
+    createConfigStore(keyedStorage({ "lcdg:config": '{ "preview": { "holdMs": "long" }, "extra": 1 }' }))
+    assert.deepEqual(
+      warn.mock.calls.map(call => call.arguments),
+      [["lcdg:config ignored: extra : clé inconnue; preview.holdMs doit être un entier entre 0 et 2000"]],
+    )
+  } finally {
+    warn.mock.restore()
   }
 })

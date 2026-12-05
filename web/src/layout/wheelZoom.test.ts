@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { deltaPixels, glideAt, glideEnds, glideSpeed, readWheel, retarget, type Glide, type WheelKind, type WheelSample } from "./wheelZoom.ts"
 
-const OPTIONS = { scrollRate: 0.002, pinchRate: 0.01, wheelStepPercent: 10, wheelAnimationMs: 200 }
+const OPTIONS = { scrollRate: 0.002, pinchRate: 0.01, wheelStepPercent: 10 }
 const PIXEL = 0
 const LINE = 1
 const PAGE = 2

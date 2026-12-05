@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from "react"
+import type { Config } from "../config/config.ts"
 import { useConfig } from "../config/useConfig.ts"
 import type { Screen } from "../forms/form.ts"
 import type { Point } from "../preview/placement.ts"
@@ -8,12 +9,14 @@ import { placePopups } from "./placePopups.ts"
 import { carriedStyle, clamp, doubleTapZoom, followingRoom, nudged, scaleRange, slid, STEP_MS, WHOLE_VIEW, ZOOM_STEP, zoomedAround, zoomedIn, type ZoomRoom, type ZoomView } from "./zoom.ts"
 
 const WHEEL_END_MS = 150
-// As on Google Maps, a finger tap waits 300 ms for a second one, 40 px away at most, and a held double tap doubles the scale every 128 px;
-// the finger's slop is Android's. 500 ms is the default double-click time of macOS and Windows.
-const GESTURES: GestureSettings = {
-  slopPx: { mouse: 4, finger: 8 },
-  mouse: { doubleClickMs: 500, nearPx: 4 },
-  finger: { waits: true, waitMs: 300, nearPx: 40, pxPerDoubling: 128 },
+
+// As on Google Maps, a second finger tap counts 40 px away at most; the finger's slop is Android's. 500 ms is the default double-click time of macOS and Windows.
+function gestureSettings({ tapWaitMs, oneFingerPxPerDoubling }: Config["zoom"]): GestureSettings {
+  return {
+    slopPx: { mouse: 4, finger: 8 },
+    mouse: { doubleClickMs: 500, nearPx: 4 },
+    finger: { waits: true, waitMs: tapWaitMs, nearPx: 40, pxPerDoubling: oneFingerPxPerDoubling },
+  }
 }
 
 // `targetAt` names what is under a pointer, null for nothing: a tap goes to it, and a mouse double-click on it does not zoom.
@@ -269,7 +272,7 @@ export function PanZoomSvg<T>({ viewBox, svgRef, zoom: { screen, room, carried, 
 
   const run = (input: GestureInput<T | null>, event: PointerEvent | null) => {
     const waited = waitingTap(gesture.current)
-    const { state, effects } = step(gesture.current, input, GESTURES)
+    const { state, effects } = step(gesture.current, input, gestureSettings(latest.current.zoom))
     gesture.current = state
     svgRef.current?.classList.toggle("dragging", pressing(state))
     clearTimeout(due.current)
