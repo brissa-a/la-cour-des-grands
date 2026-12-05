@@ -1,0 +1,187 @@
+# lcdg.kxv.fr, the staging: runs on the Dedibox through deploy-staging.sh, on its own data volume, which staging-data.sh fills with a copy
+# of production's and a run of a branch's pipeline, the services of the profile data, which up never starts.
+# Docker, the edge network and Traefik share names across projects: none here is production's (docker-compose.yml) but its data volume.
+name: lcdg-staging
+
+x-confined: &confined
+  image: lcdg-staging-server:${LCDG_TAG:-latest}
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  # A quarter of the default weight: whenever the CPU is short, production goes first.
+  cpu_shares: 256
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  lcdg-staging-server:
+    <<: *confined
+    build:
+      context: ../..
+      dockerfile: server/deploy/Dockerfile
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    pids_limit: 64
+    sysctls:
+      net.ipv4.tcp_wmem: 4096 16384 65536
+      net.core.somaxconn: 16384
+    environment:
+      PUBLIC_ORIGIN: https://lcdg.kxv.fr
+      PORT: "8080"
+      CHROMIUM_ENDPOINT: ws://lcdg-staging-chromium:3000/capture
+    volumes:
+      - cache:/app/server/cache
+      - data:/data:ro
+    networks:
+      - edge
+      - capture
+    depends_on:
+      lcdg-staging-chromium:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    # Production's routes, on lcdg.kxv.fr, with explicit priorities: production's redirect of that host, until its next deploy, gets 19
+    # from its rule's length. The data's burst is a tenth of production's: one address holding it unread costs Traefik some 200 MB.
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=edge
+      - traefik.http.services.lcdg-staging.loadbalancer.server.port=8080
+      - traefik.http.middlewares.lcdg-staging-noindex.headers.customresponseheaders.X-Robots-Tag=noindex, nofollow
+      - traefik.http.routers.lcdg-staging.rule=Host(`lcdg.kxv.fr`)
+      - traefik.http.routers.lcdg-staging.priority=100
+      - traefik.http.routers.lcdg-staging.entrypoints=websecure
+      - traefik.http.routers.lcdg-staging.tls.certresolver=le
+      - traefik.http.routers.lcdg-staging.service=lcdg-staging
+      - traefik.http.routers.lcdg-staging.middlewares=lcdg-staging-noindex,lcdg-staging-ratelimit,lcdg-staging-compress
+      - traefik.http.middlewares.lcdg-staging-ratelimit.ratelimit.average=600
+      - traefik.http.middlewares.lcdg-staging-ratelimit.ratelimit.period=1m
+      - traefik.http.middlewares.lcdg-staging-ratelimit.ratelimit.burst=300
+      - traefik.http.middlewares.lcdg-staging-compress.compress.includedcontenttypes=text/html,text/css,text/javascript,application/json,image/svg+xml,text/plain
+      - traefik.http.routers.lcdg-staging-data.rule=Host(`lcdg.kxv.fr`) && PathPrefix(`/data/`)
+      - traefik.http.routers.lcdg-staging-data.priority=200
+      - traefik.http.routers.lcdg-staging-data.entrypoints=websecure
+      - traefik.http.routers.lcdg-staging-data.tls.certresolver=le
+      - traefik.http.routers.lcdg-staging-data.service=lcdg-staging
+      - traefik.http.routers.lcdg-staging-data.middlewares=lcdg-staging-noindex,lcdg-staging-data-ratelimit
+      - traefik.http.middlewares.lcdg-staging-data-ratelimit.ratelimit.average=6000
+      - traefik.http.middlewares.lcdg-staging-data-ratelimit.ratelimit.period=1m
+      - traefik.http.middlewares.lcdg-staging-data-ratelimit.ratelimit.burst=2000
+      - traefik.http.routers.lcdg-staging-og.rule=Host(`lcdg.kxv.fr`) && PathPrefix(`/og/`)
+      - traefik.http.routers.lcdg-staging-og.priority=200
+      - traefik.http.routers.lcdg-staging-og.entrypoints=websecure
+      - traefik.http.routers.lcdg-staging-og.tls.certresolver=le
+      - traefik.http.routers.lcdg-staging-og.service=lcdg-staging
+      - traefik.http.routers.lcdg-staging-og.middlewares=lcdg-staging-noindex,lcdg-staging-og-ratelimit,lcdg-staging-og-inflight
+      - traefik.http.middlewares.lcdg-staging-og-ratelimit.ratelimit.average=20
+      - traefik.http.middlewares.lcdg-staging-og-ratelimit.ratelimit.period=1m
+      - traefik.http.middlewares.lcdg-staging-og-ratelimit.ratelimit.burst=20
+      - traefik.http.middlewares.lcdg-staging-og-inflight.inflightreq.amount=3
+      - traefik.http.middlewares.lcdg-staging-og-inflight.inflightreq.sourcecriterion.ipstrategy.depth=0
+      # The pattern is server/src/crawlers.ts's, which a test keeps in step.
+      - traefik.http.routers.lcdg-staging-crawlers.rule=Host(`lcdg.kxv.fr`) && HeaderRegexp(`User-Agent`, `facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|Slack-ImgProxy|Discordbot|WhatsApp|Cardyb|Mastodon|Pleroma|Akkoma|Misskey|TelegramBot|SkypeUriPreview|redditbot|Pinterestbot|Embedly|Iframely|vkShare`) && !PathPrefix(`/data/`)
+      - traefik.http.routers.lcdg-staging-crawlers.priority=1000
+      - traefik.http.routers.lcdg-staging-crawlers.entrypoints=websecure
+      - traefik.http.routers.lcdg-staging-crawlers.tls.certresolver=le
+      - traefik.http.routers.lcdg-staging-crawlers.service=lcdg-staging
+      - traefik.http.routers.lcdg-staging-crawlers.middlewares=lcdg-staging-noindex,lcdg-staging-crawlers-ratelimit,lcdg-staging-compress
+      - traefik.http.middlewares.lcdg-staging-crawlers-ratelimit.ratelimit.average=120
+      - traefik.http.middlewares.lcdg-staging-crawlers-ratelimit.ratelimit.period=1m
+      - traefik.http.middlewares.lcdg-staging-crawlers-ratelimit.ratelimit.burst=200
+
+  lcdg-staging-chromium:
+    <<: *confined
+    pull_policy: never
+    stop_grace_period: 5s
+    command: ["node", "server/node_modules/playwright-core/cli.js", "run-server", "--port", "3000", "--host", "0.0.0.0", "--path", "/capture", "--max-clients", "4"]
+    tmpfs:
+      - /tmp:size=256m
+    mem_limit: 1152m
+    memswap_limit: 1152m
+    cpus: 2
+    pids_limit: 512
+    networks:
+      - capture
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+
+  # One run, no scheduler: src/main.ts alone sends nothing to ntfy nor to Claude, and mirrors nothing without --push-to-remote.
+  lcdg-staging-pipeline:
+    <<: *confined
+    profiles:
+      - data
+    image: lcdg-staging-pipeline:${LCDG_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: pipeline/deploy/Dockerfile
+    restart: "no"
+    command: ["node", "src/main.ts", "--skip-new-cutouts"]
+    tmpfs:
+      - /tmp:size=64m
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 2
+    # Half the weight of production's pipeline: whenever the CPU is short, every other container goes first.
+    cpu_shares: 128
+    pids_limit: 256
+    environment:
+      LCDG_DATA_ROOT: /data
+    volumes:
+      - data:/data
+      - pipeline-cache:/app/pipeline/cache
+      - pipeline-output:/app/pipeline/output
+    networks:
+      - pipeline
+
+  # staging-data.sh sends it staging-data-copy.sh on stdin.
+  lcdg-staging-data-copy:
+    <<: *confined
+    profiles:
+      - data
+    image: lcdg-staging-pipeline:${LCDG_TAG:-latest}
+    pull_policy: never
+    restart: "no"
+    command: ["sh", "-s"]
+    cpu_shares: 128
+    network_mode: none
+    volumes:
+      - production-data:/from:ro
+      - data:/data
+      - pipeline-output:/app/pipeline/output
+
+networks:
+  edge:
+    external: true
+  capture:
+    internal: true
+  pipeline:
+
+volumes:
+  cache:
+  # External, so that a missing one stops the start instead of serving an empty one: staging-data.sh creates it.
+  data:
+    name: lcdg-staging-data
+    external: true
+  # Production's, written by its pipeline alone: external, so that no command of this project creates or removes it.
+  production-data:
+    name: lcdg-data
+    external: true
+  pipeline-cache:
+  pipeline-output:
