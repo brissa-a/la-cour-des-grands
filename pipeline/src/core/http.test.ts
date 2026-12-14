@@ -1,90 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Http, type ReadBody, bytesOf, fetchBody } from "./http.ts";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { type ReadBody, bytesOf, fetchBody } from "./http.ts";
+import { NOW, answers, breaksAfter, hangs, refused, serves, server } from "./http.fixture.ts";
 
 const URL = "https://data.assemblee-nationale.fr/Scrutins.json.zip";
-const NOW = Date.parse("2026-12-14T06:00:00Z");
-
-type Reply = () => Promise<Response>;
-
-const refused: Reply = () => Promise.reject(new TypeError("fetch failed", { cause: new Error("other side closed") }));
-const serves =
-  (...chunks: string[]): Reply =>
-  () => {
-    const pending = [...chunks];
-    return Promise.resolve(
-      new Response(
-        new ReadableStream<Uint8Array>({
-          pull(controller) {
-            const chunk = pending.shift();
-            if (chunk === undefined) controller.close();
-            else controller.enqueue(new TextEncoder().encode(chunk));
-          },
-        }),
-      ),
-    );
-  };
-const answers =
-  (status: number, headers: Record<string, string> = {}): Reply =>
-  () =>
-    Promise.resolve(new Response(null, { status, headers }));
-const hangs: Reply = () => new Promise(() => undefined);
-const breaksAfter =
-  (first: string, then: "cut" | "stall"): Reply =>
-  () => {
-    let pulls = 0;
-    return Promise.resolve(
-      new Response(
-        new ReadableStream<Uint8Array>({
-          pull(controller) {
-            pulls++;
-            if (pulls === 1) controller.enqueue(new TextEncoder().encode(first));
-            else if (then === "cut") controller.error(new TypeError("terminated", { cause: new Error("other side closed") }));
-            else return new Promise(() => undefined);
-            return undefined;
-          },
-        }),
-      ),
-    );
-  };
-
-// An alarm rings when what it watches has not settled by the next turn of the event loop: the fakes settle in
-// microtasks, so only a reply that never comes times out, and no test waits for real.
-function server(...replies: Reply[]) {
-  const signals: AbortSignal[] = [];
-  const slept: number[] = [];
-  const rang: number[] = [];
-  const warnings: string[] = [];
-  const http: Http = {
-    fetch(url, { signal }) {
-      assert.equal(url, URL);
-      signals.push(signal);
-      const reply = replies.shift();
-      if (reply === undefined) throw new Error("one request too many");
-      return reply();
-    },
-    clock: {
-      now: () => NOW,
-      sleep(ms) {
-        slept.push(ms);
-        return Promise.resolve();
-      },
-      alarm(ms, ring) {
-        let stopped = false;
-        setImmediate(() => {
-          if (stopped) return;
-          rang.push(ms);
-          ring();
-        });
-        return () => {
-          stopped = true;
-        };
-      },
-    },
-    warn: (line) => warnings.push(line),
-  };
-  return { http, signals, slept, rang, warnings };
-}
 
 const text: ReadBody<string> = async (chunks) => new TextDecoder().decode(await bytesOf(chunks));
 
@@ -180,4 +101,28 @@ test("a reader slower than the timeouts between two chunks is not cut off", asyn
   };
   assert.equal(await fetchBody(URL, slow, http), "file");
   assert.deepEqual([rang, warnings], [[], []]);
+});
+
+setFlagsFromString("--expose-gc");
+const collectGarbage = () => {
+  runInNewContext("gc()");
+};
+
+test("a chunk already handed to the reader is freed while the rest of the body is still downloading", async () => {
+  const { http } = server(serves("a", "b", "c"));
+  const handed: WeakRef<Uint8Array>[] = [];
+  const freedBeforeTheEnd: boolean[] = [];
+  await fetchBody(
+    URL,
+    async (chunks) => {
+      for await (const chunk of chunks) {
+        handed.push(new WeakRef(chunk));
+        await new Promise((resolve) => setImmediate(resolve));
+        collectGarbage();
+        freedBeforeTheEnd.push(handed[0]?.deref() === undefined);
+      }
+    },
+    http,
+  );
+  assert.deepEqual(freedBeforeTheEnd, [false, true, true]);
 });

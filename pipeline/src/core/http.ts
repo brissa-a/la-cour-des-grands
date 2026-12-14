@@ -49,10 +49,11 @@ function retryAfterMs(header: string | null, now: number): number | null {
 
 function watchdog(clock: Clock) {
   const controller = new AbortController();
-  const { promise: expired, reject: expire } = Promise.withResolvers<never>();
   return {
     signal: controller.signal,
+    // A fresh `expired` for each call: a promise that never settles keeps every value raced against it, here every chunk.
     async within<T>(ms: number, expiry: (wait: string) => string, operation: () => Promise<T>): Promise<T> {
+      const { promise: expired, reject: expire } = Promise.withResolvers<never>();
       const stop = clock.alarm(ms, () => {
         const timeout = new Error(expiry(seconds(ms)));
         expire(timeout);
@@ -114,5 +115,11 @@ export async function fetchBody<T>(url: string, read: ReadBody<T>, http: Http): 
 export async function bytesOf(chunks: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   for await (const chunk of chunks) parts.push(chunk);
-  return new Uint8Array(Buffer.concat(parts));
+  const bytes = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return bytes;
 }
