@@ -20,6 +20,8 @@
   "coverageAnalysis": "perTest",
   "mutate": [
     "src/core/delimited.ts",
+    "src/core/http.ts",
+    "src/core/cache.ts",
     "src/core/geometry.ts",
     "src/core/borders.ts",
     "src/core/interiorPoint.ts",
