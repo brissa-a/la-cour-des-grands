@@ -19,6 +19,8 @@ npm run pipeline -- --data-root /path/to/data-root   # or LCDG_DATA_ROOT=/path/t
 
 State kept between runs, next to the code: `cache/` (downloads: `cache/sources/`, the deputies, votes and communes, fetched again once 12 hours old, so the 07:00 run reuses a copy written after 19:00 the day before; `cache/downloads/`, pinned by sha256, kept) and `output/photos/` (cutouts, `registry.json`, `failures.json`, and `uncut/`, the official photos as webp; losing it means cutting out every photo again). `output/v2/` is the working copy of the last build: only the files its `catalog.json` lists are published.
 
+A download into `cache/` is tried 4 times, 5, 20 then 60 s apart (or after the server's `Retry-After`, 2 minutes at most), when the connection fails or is cut mid-file, no response comes within 30 s, no data for 60 s, or the server answers 408, 429 or 5xx; any other HTTP error fails at once. A file is cached only once complete. Each retry logs one line naming the URL, and the last failure fails the run.
+
 A run holds `<root>/v2/.lock` from start to end, since two runs would share `cache/` and `output/` as well as the data root: a run started meanwhile exits with 4 and changes nothing. The lock is released on exit, and on `SIGINT` and `SIGTERM`, which also kill the cutout in progress; after a `SIGKILL` or an out-of-memory kill it stays, its content names the process that held it, and the next runs exit with 4 until it is deleted by hand. A single-job run takes no lock.
 
 ## Photos

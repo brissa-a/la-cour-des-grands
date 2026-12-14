@@ -1,5 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { bytesOf, fetchBody } from "./http.ts";
 import { type Job, job } from "./job.ts";
+import { liveHttp } from "./liveHttp.ts";
 
 export const SOURCES_DIR = "cache/sources";
 
@@ -14,9 +16,7 @@ export function source(definition: { name: string; url: string; maxAgeHours: num
         () => Infinity,
       );
       if (age < definition.maxAgeHours * 3600_000) return new Uint8Array(await readFile(path));
-      const response = await fetch(definition.url);
-      if (!response.ok) throw new Error(`${definition.url}: HTTP ${response.status}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = await fetchBody(definition.url, bytesOf, liveHttp);
       await mkdir(SOURCES_DIR, { recursive: true });
       await writeFile(path, bytes);
       return bytes;

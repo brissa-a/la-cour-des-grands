@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import type { DeputyId } from "../jobs/deputies.ts";
-import { reasonOf } from "../publication/publish.ts";
+import { withCause } from "../core/http.ts";
 
 const MAX_AGE_HOURS = 24;
 
@@ -23,9 +23,6 @@ function officialPhotoUrl(id: DeputyId): string {
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-
-const withCause = (error: unknown): string =>
-  error instanceof Error && error.cause instanceof Error ? `${reasonOf(error)}: ${reasonOf(error.cause)}` : reasonOf(error);
 
 async function download(url: string, source: PhotoSource): Promise<Download> {
   try {
